@@ -15,6 +15,8 @@
 #include "MainTableFunctions.h"
 #include "ShowTaskBarIcon.h"
 #include "NoDbFrameWnd.h"
+#include "ModernUI.h"
+#include <uxtheme.h>
 #include <clocale>
 
 #ifdef _DEBUG
@@ -206,6 +208,7 @@ BOOL CCP_MainApp::InitInstance()
 
 	Gdiplus::GdiplusStartupInput gdiplusStartupInput;
 	Gdiplus::GdiplusStartup(&m_gdiplusToken, &gdiplusStartupInput, NULL);
+	::BufferedPaintInit();
 
 	LoadLibrary(TEXT("MSFTEDIT.DLL"));
 
@@ -217,6 +220,7 @@ BOOL CCP_MainApp::InitInstance()
 	ParseCommandLine(cmdInfo);
 
 	CGetSetOptions::LoadSettings();
+	ModernUI::ApplyAppDarkMenuMode(CGetSetOptions::m_Theme.IsDarkTheme());
 
 	theApp.m_activeWnd.TrackActiveWnd(false);
 
@@ -927,6 +931,7 @@ int CCP_MainApp::ExitInstance()
 		delete m_pUacPasteThread;
 	}
 
+	::BufferedPaintUnInit();
 	Gdiplus::GdiplusShutdown(m_gdiplusToken);
 
 	return CWinApp::ExitInstance();

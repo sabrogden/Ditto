@@ -1,0 +1,28 @@
+<Window x:Class="DittoPicker.Picker"
+ xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+ xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+ Title="Ditto · Text clips">
+ <Window.SystemBackdrop><MicaBackdrop/></Window.SystemBackdrop>
+ <Grid Padding="16,8,16,12" RowSpacing="10" Background="{ThemeResource LayerFillColorDefaultBrush}">
+  <Grid.RowDefinitions>
+   <RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/>
+  </Grid.RowDefinitions>
+  <TextBox x:Name="Search" PlaceholderText="Search text clips" AutomationProperties.Name="Search text clips"
+           TextChanged="SearchChanged" KeyDown="SearchKey"/>
+  <ListView x:Name="Clips" Grid.Row="1" IsItemClickEnabled="True" ItemClick="CopyClicked"
+            AutomationProperties.Name="Text clips" SelectionMode="Single">
+   <ListView.ItemTemplate>
+    <DataTemplate>
+     <TextBlock Text="{Binding Preview}" TextWrapping="Wrap" MaxLines="2"
+                TextTrimming="CharacterEllipsis" FontSize="15" Margin="0,9"/>
+    </DataTemplate>
+   </ListView.ItemTemplate>
+  </ListView>
+  <Grid Grid.Row="2" ColumnSpacing="10">
+   <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+   <TextBlock x:Name="Status" VerticalAlignment="Center" TextWrapping="Wrap" FontSize="13"
+              Foreground="{ThemeResource TextFillColorSecondaryBrush}" AutomationProperties.LiveSetting="Polite"/>
+   <Button Grid.Column="1" Click="Refresh" Content="Refresh"/>
+  </Grid>
+ </Grid>
+</Window>

@@ -5,6 +5,7 @@
 #include "cp_main.h"
 #include "GroupTree.h"
 #include "ActionEnums.h"
+#include "ModernUI.h"
 
 #ifdef _DEBUG
 #define new DEBUG_NEW
@@ -177,6 +178,11 @@ void CGroupTree::FillTree()
 {	
 	this->SetBkColor(CGetSetOptions::m_Theme.GroupTreeBG());
 	this->SetTextColor(CGetSetOptions::m_Theme.GroupTreeText());
+	if (::IsWindow(m_hWnd))
+	{
+		ModernUI::ApplyWindowThemeEffects(m_hWnd, CGetSetOptions::m_Theme, true);
+		ModernUI::ApplyControlTheme(m_hWnd, CGetSetOptions::m_Theme.IsDarkTheme());
+	}
 
 	DeleteAllItems();
 	m_bSendAllready = false;

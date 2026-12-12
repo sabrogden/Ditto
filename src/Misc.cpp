@@ -1607,6 +1607,38 @@ DWORD Windows10AccentColor()
 	return color;
 }
 
+BOOL GetWindowsAccentColorRGB(COLORREF& outColor)
+{
+	HKEY hkKey = NULL;
+	if (::RegOpenKeyEx(HKEY_CURRENT_USER, _T("Software\\Microsoft\\Windows\\DWM"), 0, KEY_READ, &hkKey) == ERROR_SUCCESS)
+	{
+		DWORD buffer = 0;
+		DWORD len = sizeof(buffer);
+		DWORD type = 0;
+
+		// AccentColor is stored as 0xAABBGGRR (matches COLORREF byte order)
+		if (::RegQueryValueEx(hkKey, _T("AccentColor"), 0, &type, (LPBYTE)&buffer, &len) == ERROR_SUCCESS && type == REG_DWORD)
+		{
+			outColor = RGB(GetRValue(buffer), GetGValue(buffer), GetBValue(buffer));
+			::RegCloseKey(hkKey);
+			return TRUE;
+		}
+
+		// Fallback: ColorizationColor is stored as 0xAARRGGBB
+		len = sizeof(buffer);
+		if (::RegQueryValueEx(hkKey, _T("ColorizationColor"), 0, &type, (LPBYTE)&buffer, &len) == ERROR_SUCCESS && type == REG_DWORD)
+		{
+			outColor = RGB((buffer >> 16) & 0xFF, (buffer >> 8) & 0xFF, buffer & 0xFF);
+			::RegCloseKey(hkKey);
+			return TRUE;
+		}
+
+		::RegCloseKey(hkKey);
+	}
+
+	return FALSE;
+}
+
 BOOL Windows10ColorTitleBar()
 {
 	BOOL colorTitleBar = FALSE;

@@ -485,9 +485,25 @@ void COptionsGeneral::FillThemes()
 		//_T("(Follow windows light/dark themes)"));
 	m_cbTheme.SetItemData(windowsSettingIndex, 0);
 
+	const LPCTSTR autoModernPresets[] = {
+		_T("macOS Glass (Auto)"),
+		_T("Win11 Fluent (Auto)")
+	};
+
 	CFileFind find;
 	BOOL bCont = find.FindFile(csFile);
 	bool bSetCurSel = false;
+
+	for (int i = 0; i < _countof(autoModernPresets); ++i)
+	{
+		int autoIdx = m_cbTheme.AddString(autoModernPresets[i]);
+		m_cbTheme.SetItemData(autoIdx, 1);
+		if (csTheme.CompareNoCase(autoModernPresets[i]) == 0)
+		{
+			m_cbTheme.SetCurSel(autoIdx);
+			bSetCurSel = true;
+		}
+	}
 
 	while (bCont)
 	{

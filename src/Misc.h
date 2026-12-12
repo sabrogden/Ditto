@@ -209,6 +209,7 @@ CString TopLevelWindowText(DWORD pid);
 
 BOOL DarkAppWindows10Setting();
 DWORD Windows10AccentColor();
+BOOL GetWindowsAccentColorRGB(COLORREF& outColor);
 BOOL Windows10ColorTitleBar();
 
 BOOL BackupDbPrompt(HWND hwnd);

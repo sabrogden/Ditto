@@ -784,22 +784,22 @@ void CDittoWindow::MinMaxWindow(CWnd *pWnd, long lOption)
 		if (m_bMinimized == false)
 		{
 			pWnd->GetWindowRect(m_crFullSizeWindow);
+			m_bMinimized = true;
+			m_TimeMinimized = COleDateTime::GetCurrentTime();
 			pWnd->MoveWindow(m_crFullSizeWindow.right - m_captionBorderWidth,
 				m_crFullSizeWindow.top, m_captionBorderWidth,
 				m_crFullSizeWindow.Height());
-			m_bMinimized = true;
-			m_TimeMinimized = COleDateTime::GetCurrentTime();
 		}
 		else
 		{
 			CRect cr;
 			pWnd->GetWindowRect(cr);
-			pWnd->MoveWindow(cr.right - m_crFullSizeWindow.Width(),
-				cr.top, m_crFullSizeWindow.Width(), cr.Height());
-
+			int fullW = m_crFullSizeWindow.Width();
 			m_crFullSizeWindow.SetRectEmpty();
 			m_bMinimized = false;
 			m_TimeMaximized = COleDateTime::GetCurrentTime();
+			pWnd->MoveWindow(cr.right - fullW,
+				cr.top, fullW, cr.Height());
 			::SetForegroundWindow(pWnd->GetSafeHwnd());
 		}
 	}
@@ -808,22 +808,22 @@ void CDittoWindow::MinMaxWindow(CWnd *pWnd, long lOption)
 		if (m_bMinimized == false)
 		{
 			pWnd->GetWindowRect(m_crFullSizeWindow);
+			m_bMinimized = true;
+			m_TimeMinimized = COleDateTime::GetCurrentTime();
 			pWnd->MoveWindow(m_crFullSizeWindow.left,
 				m_crFullSizeWindow.top, m_captionBorderWidth,
 				m_crFullSizeWindow.Height());
-			m_bMinimized = true;
-			m_TimeMinimized = COleDateTime::GetCurrentTime();
 		}
 		else
 		{
 			CRect cr;
 			pWnd->GetWindowRect(cr);
-			pWnd->MoveWindow(cr.left, cr.top,
-				m_crFullSizeWindow.Width(), cr.Height());
-
+			int fullW = m_crFullSizeWindow.Width();
 			m_crFullSizeWindow.SetRectEmpty();
 			m_bMinimized = false;
 			m_TimeMaximized = COleDateTime::GetCurrentTime();
+			pWnd->MoveWindow(cr.left, cr.top,
+				fullW, cr.Height());
 			::SetForegroundWindow(pWnd->GetSafeHwnd());
 		}
 	}
@@ -832,23 +832,23 @@ void CDittoWindow::MinMaxWindow(CWnd *pWnd, long lOption)
 		if (m_bMinimized == false)
 		{
 			pWnd->GetWindowRect(m_crFullSizeWindow);
+			m_bMinimized = true;
+			m_TimeMinimized = COleDateTime::GetCurrentTime();
 			pWnd->MoveWindow(m_crFullSizeWindow.left,
 				m_crFullSizeWindow.top,
 				m_crFullSizeWindow.Width(),
 				m_captionBorderWidth);
-			m_bMinimized = true;
-			m_TimeMinimized = COleDateTime::GetCurrentTime();
 		}
 		else
 		{
 			CRect cr;
 			pWnd->GetWindowRect(cr);
-			pWnd->MoveWindow(cr.left, cr.top,
-				cr.Width(), m_crFullSizeWindow.Height());
-
+			int fullH = m_crFullSizeWindow.Height();
 			m_crFullSizeWindow.SetRectEmpty();
 			m_bMinimized = false;
 			m_TimeMaximized = COleDateTime::GetCurrentTime();
+			pWnd->MoveWindow(cr.left, cr.top,
+				cr.Width(), fullH);
 			::SetForegroundWindow(pWnd->GetSafeHwnd());
 		}
 	}
@@ -857,24 +857,24 @@ void CDittoWindow::MinMaxWindow(CWnd *pWnd, long lOption)
 		if (m_bMinimized == false)
 		{
 			pWnd->GetWindowRect(m_crFullSizeWindow);
+			m_bMinimized = true;
+			m_TimeMinimized = COleDateTime::GetCurrentTime();
 			pWnd->MoveWindow(m_crFullSizeWindow.left,
 				m_crFullSizeWindow.bottom - m_captionBorderWidth,
 				m_crFullSizeWindow.Width(),
 				m_captionBorderWidth);
-			m_bMinimized = true;
-			m_TimeMinimized = COleDateTime::GetCurrentTime();
 		}
 		else
 		{
 			CRect cr;
 			pWnd->GetWindowRect(cr);
-			pWnd->MoveWindow(cr.left,
-				cr.bottom - m_crFullSizeWindow.Height(),
-				cr.Width(), m_crFullSizeWindow.Height());
-
+			int fullH = m_crFullSizeWindow.Height();
 			m_crFullSizeWindow.SetRectEmpty();
 			m_bMinimized = false;
 			m_TimeMaximized = COleDateTime::GetCurrentTime();
+			pWnd->MoveWindow(cr.left,
+				cr.bottom - fullH,
+				cr.Width(), fullH);
 			::SetForegroundWindow(pWnd->GetSafeHwnd());
 		}
 	}
@@ -884,7 +884,10 @@ void CDittoWindow::OnDpiChanged(CWnd *pParent, int dpi)
 {
 	m_dpi.Update(dpi);
 
-	m_captionBorderWidth = m_dpi.Scale(25);
+	const int capBase = CGetSetOptions::m_Theme.IsModernStyle()
+		? CGetSetOptions::m_Theme.HeaderHeight()
+		: CGetSetOptions::m_Theme.GetCaptionSize();
+	m_captionBorderWidth = m_dpi.Scale(capBase);
 	m_borderSize = m_dpi.Scale(2);
 
 	m_VertFont.DeleteObject();

@@ -17,6 +17,7 @@ public:
 
 	UINT ImageWidth() { return m_pStdImage->m_pBitmap->GetWidth(); }
 	UINT ImageHeight() { return m_pStdImage->m_pBitmap->GetHeight(); }
+	Gdiplus::Bitmap* GetBitmap() const { return m_pStdImage ? m_pStdImage->m_pBitmap : nullptr; }
 
 	void Reset();
 

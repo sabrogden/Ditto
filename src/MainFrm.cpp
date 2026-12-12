@@ -17,6 +17,7 @@
 #include "OptionsSheet.h"
 #include "DeleteClipData.h"
 #include "DatabaseUtilities.h"
+#include "ModernUI.h"
 
 #ifdef _DEBUG
     #define new DEBUG_NEW
@@ -27,6 +28,9 @@
 #define WM_ICON_NOTIFY			WM_APP+10
 #define MYWM_NOTIFYICON (WM_USER+1)
 #define WM_TRAYNOTIFY WM_USER + 100
+#ifndef WM_DWMCOLORIZATIONCOLORCHANGED
+#define WM_DWMCOLORIZATIONCOLORCHANGED 0x0320
+#endif
 	
 IMPLEMENT_DYNAMIC(CMainFrame, CFrameWnd)
 
@@ -72,6 +76,7 @@ BEGIN_MESSAGE_MAP(CMainFrame, CFrameWnd)
 	ON_MESSAGE(WM_TRAYNOTIFY, &CMainFrame::OnTrayNotification)
 	ON_MESSAGE(WM_PLAIN_TEXT_PASTE, &CMainFrame::OnPlainTextPaste)
 	ON_WM_WININICHANGE()
+	ON_MESSAGE(WM_DWMCOLORIZATIONCOLORCHANGED, &CMainFrame::OnDwmColorizationColorChanged)
 	ON_COMMAND(ID_FIRST_SHOWSTARTUPMESSAGE, &CMainFrame::OnFirstShowstartupmessage)
 	ON_UPDATE_COMMAND_UI(ID_FIRST_SHOWSTARTUPMESSAGE, &CMainFrame::OnUpdateFirstShowstartupmessage)
 	ON_COMMAND(ID_FIRST_BACKUPDATABASE, &CMainFrame::OnFirstBackupdatabase)
@@ -850,16 +855,14 @@ void CMainFrame::OnTimer(UINT_PTR nIDEvent)
 		{
 			KillTimer(SET_WINDOWS_THEME_TIMER);
 			auto theme = CGetSetOptions::GetTheme();
-			if (theme == _T(""))
+			if (CTheme::IsAutoThemeName(theme))
 			{
-				CGetSetOptions::m_Theme.Load(theme);
+				CGetSetOptions::m_Theme.Load(theme, false, false);
+				ModernUI::ApplyAppDarkMenuMode(CGetSetOptions::m_Theme.IsDarkTheme());
 
-				auto visible = m_quickPaste.IsWindowVisibleEx();
-				m_quickPaste.CloseQPasteWnd();
-
-				if (visible)
+				if (m_quickPaste.m_pwndPaste != NULL && ::IsWindow(m_quickPaste.m_pwndPaste->m_hWnd))
 				{
-					m_quickPaste.ShowQPasteWnd(this, true, false, true);
+					m_quickPaste.m_pwndPaste->RefreshThemeColors();
 				}
 			}
 		}
@@ -1504,12 +1507,24 @@ void CMainFrame::OnWinIniChange(LPCTSTR lpszSection)
 	CFrameWnd::OnWinIniChange(lpszSection);
 
 	if (lpszSection != NULL &&
-		wcscmp(lpszSection, L"ImmersiveColorSet") == 0)
+		(wcscmp(lpszSection, L"ImmersiveColorSet") == 0 ||
+		 wcscmp(lpszSection, L"WindowsThemeElement") == 0))
 	{
-		Log(StrF(_T("OnWinIniChange %s, setting timer to 1000ms to change theme"), lpszSection));
+		Log(StrF(_T("OnWinIniChange %s, scheduling live theme refresh"), lpszSection));
 		KillTimer(SET_WINDOWS_THEME_TIMER);
-		SetTimer(SET_WINDOWS_THEME_TIMER, 1000, NULL);
+		SetTimer(SET_WINDOWS_THEME_TIMER, 250, NULL);
 	}
+}
+
+LRESULT CMainFrame::OnDwmColorizationColorChanged(WPARAM wParam, LPARAM lParam)
+{
+	if (CTheme::IsAutoThemeName(CGetSetOptions::GetTheme()))
+	{
+		Log(_T("WM_DWMCOLORIZATIONCOLORCHANGED received, scheduling live theme refresh"));
+		KillTimer(SET_WINDOWS_THEME_TIMER);
+		SetTimer(SET_WINDOWS_THEME_TIMER, 250, NULL);
+	}
+	return 0;
 }
 
 

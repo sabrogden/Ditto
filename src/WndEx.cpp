@@ -51,6 +51,7 @@ BEGIN_MESSAGE_MAP(CWndEx, CWnd)
 //{{AFX_MSG_MAP(CWndEx)
 	ON_WM_CREATE()
 	ON_WM_NCPAINT()
+	ON_WM_NCACTIVATE()
 	ON_WM_NCCALCSIZE()
 	ON_WM_NCHITTEST()
 	ON_WM_NCLBUTTONDOWN()
@@ -80,7 +81,7 @@ BOOL CWndEx::Create(const CRect& crStart, CWnd* pParentWnd)
 	wc.hInstance = AfxGetInstanceHandle();
 	wc.hIcon = NULL;
 	wc.hCursor = LoadCursor(NULL, IDC_ARROW);
-	wc.hbrBackground = (HBRUSH) GetStockObject(WHITE_BRUSH);
+	wc.hbrBackground = NULL;
 	wc.lpszMenuName =  NULL;
 	wc.lpszClassName = _T("QPasteClass");
 	
@@ -88,7 +89,7 @@ BOOL CWndEx::Create(const CRect& crStart, CWnd* pParentWnd)
 	if (!AfxRegisterClass(&wc))
 		return FALSE;		
 	
-	return CWndEx::CreateEx(0, _T("QPasteClass"), _T("Quick Paste"), WS_POPUP,
+	return CWndEx::CreateEx(0, _T("QPasteClass"), _T("Quick Paste"), WS_POPUP | WS_THICKFRAME | WS_CAPTION | WS_CLIPCHILDREN,
 		crStart, pParentWnd, 0);
 }
 
@@ -109,7 +110,9 @@ int CWndEx::OnCreate(LPCREATESTRUCT lpCreateStruct)
 		SWP_NOZORDER | SWP_NOACTIVATE);
 
 	SetCaptionColorActive(false, TRUE);
-	m_DittoWindow.SetCaptionOn(this, CGetSetOptions::GetCaptionPos(), true, CGetSetOptions::m_Theme.GetCaptionSize(), CGetSetOptions::m_Theme.GetCaptionFontSize());
+	int captionPos = CGetSetOptions::m_Theme.ForceCaptionTop() ? CAPTION_TOP : CGetSetOptions::GetCaptionPos();
+	int captionSize = CGetSetOptions::m_Theme.IsModernStyle() ? CGetSetOptions::m_Theme.HeaderHeight() : CGetSetOptions::m_Theme.GetCaptionSize();
+	m_DittoWindow.SetCaptionOn(this, captionPos, true, captionSize, CGetSetOptions::m_Theme.GetCaptionFontSize());
 	SetAutoMaxDelay(CGetSetOptions::GetAutoMaxDelay());
 
 	m_toolTip.Create(this);
@@ -154,13 +157,25 @@ void CWndEx::SetCaptionOn(int nPos, bool bOnstartup, int captionSize, int captio
 
 void CWndEx::OnNcPaint()
 {
+	if (CGetSetOptions::m_Theme.IsModernStyle())
+	{
+		return;
+	}
 	m_DittoWindow.DoNcPaint(this);
+}
+
+BOOL CWndEx::OnNcActivate(BOOL bActive)
+{
+	return TRUE;
 }
 
 void CWndEx::OnNcCalcSize(BOOL bCalcValidRects, NCCALCSIZE_PARAMS FAR* lpncsp) 
 {
-	CWnd::OnNcCalcSize(bCalcValidRects, lpncsp);
-	
+	if (CGetSetOptions::m_Theme.IsModernStyle())
+	{
+		return;
+	}
+
 	m_DittoWindow.DoNcCalcSize(bCalcValidRects, lpncsp);
 }
 

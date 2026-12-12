@@ -144,6 +144,7 @@ DECLARE_MESSAGE_MAP()public:
 	afx_msg LRESULT OnTrayNotification(WPARAM wParam, LPARAM lParam);
 	afx_msg LRESULT OnPlainTextPaste(WPARAM wParam, LPARAM lParam);
 	afx_msg void OnWinIniChange(LPCTSTR lpszSection);
+	afx_msg LRESULT OnDwmColorizationColorChanged(WPARAM wParam, LPARAM lParam);
 	afx_msg void OnFirstShowstartupmessage();
 	afx_msg void OnUpdateFirstShowstartupmessage(CCmdUI *pCmdUI);
 	afx_msg void OnFirstBackupdatabase();

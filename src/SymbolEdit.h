@@ -104,6 +104,8 @@ protected:
 	CDPI *m_windowDpi;
 
 	int m_centerTextDiff;
+	int m_lastHeight;
+	bool m_trackingMouseLeave;
 	CString m_lastTextOnPaint;
 
 	afx_msg void OnSize(UINT nType, int cx, int cy);
@@ -116,6 +118,9 @@ protected:
 	afx_msg void OnLButtonDown(UINT nFlags, CPoint point);
 	afx_msg void OnLButtonUp(UINT nFlags, CPoint point);
 	afx_msg void OnMouseMove(UINT nFlags, CPoint point);
+	afx_msg LRESULT OnMouseLeave(WPARAM wParam, LPARAM lParam);
+	afx_msg void OnChar(UINT nChar, UINT nRepCnt, UINT nFlags);
+	afx_msg void OnKeyDown(UINT nChar, UINT nRepCnt, UINT nFlags);
 	afx_msg void OnSelectSearchString(UINT idIn);
 
 	DECLARE_MESSAGE_MAP()

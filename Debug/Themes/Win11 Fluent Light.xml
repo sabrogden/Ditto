@@ -1,0 +1,81 @@
+<Ditto_Theme_File Version="4" Author="Ditto Modern UI" Notes="Windows 11 Fluent light design with Mica backdrop and left selection accent pill">
+	<WindowStyle>Win11</WindowStyle>
+	<GlassMode>Mica</GlassMode>
+	<GlassTintColor>#F3F3F3</GlassTintColor>
+	<GlassTintAlpha>16</GlassTintAlpha>
+	<IsDarkTheme>0</IsDarkTheme>
+	<SearchBarPosition>Top</SearchBarPosition>
+	<ForceCaptionTop>1</ForceCaptionTop>
+	<SelectionAccentBar>1</SelectionAccentBar>
+	<FontFamily>Segoe UI Variable Text</FontFamily>
+
+	<CornerRadius>8</CornerRadius>
+	<ItemCornerRadius>6</ItemCornerRadius>
+	<SearchCornerRadius>6</SearchCornerRadius>
+	<WindowPadding>10</WindowPadding>
+	<ItemPaddingX>10</ItemPaddingX>
+	<ItemPaddingY>6</ItemPaddingY>
+	<ItemGap>4</ItemGap>
+	<HeaderHeight>38</HeaderHeight>
+	<FooterHeight>28</FooterHeight>
+
+	<MainWindowBG>#F3F3F3</MainWindowBG>
+	<HeaderBG>#EEEEEE</HeaderBG>
+	<HeaderTextColor>#1A1A1A</HeaderTextColor>
+	<HeaderDividerColor>#E0E0E0</HeaderDividerColor>
+	<FooterBG>#EEEEEE</FooterBG>
+	<FooterTextColor>#5D5D5D</FooterTextColor>
+
+	<CaptionLeft>#EEEEEE</CaptionLeft>
+	<CaptionRight>#EEEEEE</CaptionRight>
+	<CaptionLeftTopMost>#EEEEEE</CaptionLeftTopMost>
+	<CaptionRightTopMost>#EEEEEE</CaptionRightTopMost>
+	<CaptionLeftNotConnected>#EEEEEE</CaptionLeftNotConnected>
+	<CaptionRightNotConnected>#CA5010</CaptionRightNotConnected>
+	<CaptionTextColor>#1A1A1A</CaptionTextColor>
+	<CaptionSize>38</CaptionSize>
+	<CaptionFontSize>14</CaptionFontSize>
+
+	<Border>#D6D6D6</Border>
+	<BorderTopMost>#0067C0</BorderTopMost>
+	<BorderNotConnected>#CA5010</BorderNotConnected>
+
+	<SearchBoxBG>#FFFFFF</SearchBoxBG>
+	<SearchBoxBorder>#DCDCDC</SearchBoxBorder>
+	<SearchBoxPlaceholder>#767676</SearchBoxPlaceholder>
+	<SearchBoxIconColor>#5D5D5D</SearchBoxIconColor>
+	<SearchTextBoxFocusBG>#FFFFFF</SearchTextBoxFocusBG>
+	<SearchTextBoxFocusText>#1A1A1A</SearchTextBoxFocusText>
+	<SearchTextBoxFocusBorder>#0067C0</SearchTextBoxFocusBorder>
+	<SearchTextHighlight>#0067C0</SearchTextHighlight>
+
+	<ListBoxOddRowsBG>#F3F3F3</ListBoxOddRowsBG>
+	<ListBoxEvenRowsBG>#F3F3F3</ListBoxEvenRowsBG>
+	<ListBoxOddRowsText>#1A1A1A</ListBoxOddRowsText>
+	<ListBoxEvenRowsText>#1A1A1A</ListBoxEvenRowsText>
+	<ListBoxHoverBG>#EBEBEF</ListBoxHoverBG>
+	<ListBoxHoverText>#1A1A1A</ListBoxHoverText>
+	<ListBoxSelectedBG>#E5E5EA</ListBoxSelectedBG>
+	<ListBoxSelectedNoFocusBG>#ECECF0</ListBoxSelectedNoFocusBG>
+	<ListBoxSelectedText>#1A1A1A</ListBoxSelectedText>
+	<ListBoxSelectedNoFocusText>#1A1A1A</ListBoxSelectedNoFocusText>
+	<ItemDividerColor>#E2E2E6</ItemDividerColor>
+
+	<AccentColor>#0067C0</AccentColor>
+	<ClipPastedColor>#0F7B0F</ClipPastedColor>
+	<ListSmallQuickPasteIndexColor>#5D5D5D</ListSmallQuickPasteIndexColor>
+	<KeyBadgeBG>#E8E8EC</KeyBadgeBG>
+	<KeyBadgeText>#5D5D5D</KeyBadgeText>
+	<KeyBadgeBorder>#D2D2D8</KeyBadgeBorder>
+	<IconColor>#444444</IconColor>
+	<IconHoverBG>#E0E0E6</IconHoverBG>
+
+	<GroupTreeBG>#F3F3F3</GroupTreeBG>
+	<GroupTreeText>#1A1A1A</GroupTreeText>
+	<DescriptionWindowBG>#FFFFFF</DescriptionWindowBG>
+	<DescriptionWindowText>#1A1A1A</DescriptionWindowText>
+
+	<ScrollBarThumb>#595C64</ScrollBarThumb>
+	<ScrollBarThumbHover>#41444C</ScrollBarThumbHover>
+	<ScrollBarTrack>#F3F3F3</ScrollBarTrack>
+</Ditto_Theme_File>

@@ -44,6 +44,7 @@ public:
 	
 	// DPI awareness
 	void SetDPI(CDPI* pDPI) { m_pDPI = pDPI; }
+	void SetVisibleBounds(const CRect& rc) { m_visibleBounds = rc; }
 	
 	// Get orientation
 	ScrollBarOrientation GetOrientation() const { return m_orientation; }
@@ -57,6 +58,7 @@ protected:
 	afx_msg void OnMouseLeave();
 	afx_msg void OnLButtonDown(UINT nFlags, CPoint point);
 	afx_msg void OnLButtonUp(UINT nFlags, CPoint point);
+	afx_msg void OnCaptureChanged(CWnd* pWnd);
 	afx_msg void OnTimer(UINT_PTR nIDEvent);
 	afx_msg LRESULT OnMouseHover(WPARAM wParam, LPARAM lParam);
 
@@ -93,6 +95,7 @@ private:
 	int m_dragStartScrollPos;
 	bool m_isVisible;
 	bool m_trackingMouse;
+	CRect m_visibleBounds;
 	
 	// Timer
 	enum { TIMER_AUTO_HIDE = 1 };

@@ -491,6 +491,7 @@
       <Filter>src</Filter>
     </ClCompile>
     <ClCompile Include="src\ModernScrollBar.cpp" />
+    <ClCompile Include="src\ModernUI.cpp" />
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="src\About.h">
@@ -1006,6 +1007,7 @@
     </ClInclude>
     <ClInclude Include="src\RulerRichEditCtrl\resource.h" />
     <ClInclude Include="src\ModernScrollBar.h" />
+    <ClInclude Include="src\ModernUI.h" />
   </ItemGroup>
   <ItemGroup>
     <ResourceCompile Include="CP_Main.rc">

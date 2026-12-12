@@ -2,7 +2,9 @@
 #include "ModernScrollBar.h"
 #include "CP_Main.h"
 #include "QListCtrl.h"
+#include "ModernUI.h"
 #include <gdiplus.h>
+#include <algorithm>
 
 #pragma comment(lib, "gdiplus.lib")
 
@@ -42,6 +44,7 @@ BEGIN_MESSAGE_MAP(CModernScrollBar, CWnd)
 	ON_WM_MOUSELEAVE()
 	ON_WM_LBUTTONDOWN()
 	ON_WM_LBUTTONUP()
+	ON_WM_CAPTURECHANGED()
 	ON_WM_TIMER()
 	ON_MESSAGE(WM_MOUSEHOVER, OnMouseHover)
 END_MESSAGE_MAP()
@@ -53,14 +56,14 @@ BOOL CModernScrollBar::Create(CWnd* pParentWnd, CListCtrl* pListCtrl, ScrollBarO
 	m_orientation = orientation;
 
 	// Create as a child window with no border
-	CString className = AfxRegisterWndClass(CS_HREDRAW | CS_VREDRAW, 
+	CString className = AfxRegisterWndClass(CS_HREDRAW | CS_VREDRAW,
 		::LoadCursor(NULL, IDC_ARROW), NULL, NULL);
-	
+
 	DWORD dwStyle = WS_CHILD | WS_CLIPSIBLINGS;
 	DWORD dwExStyle = 0;
 
 	CRect rect(0, 0, 10, 100);
-	
+
 	if (!CWnd::CreateEx(dwExStyle, className, _T(""), dwStyle, rect, pParentWnd, 0))
 		return FALSE;
 
@@ -72,121 +75,139 @@ void CModernScrollBar::SetColors(COLORREF trackColor, COLORREF thumbColor, COLOR
 	m_trackColor = trackColor;
 	m_thumbColor = thumbColor;
 	m_thumbHoverColor = thumbHoverColor;
-	
+
 	if (m_hWnd && IsWindowVisible())
-		Invalidate();
+		Invalidate(FALSE);
 }
 
 void CModernScrollBar::UpdateScrollBar()
 {
-	if (!m_pListCtrl || !m_pListCtrl->m_hWnd)
+	if (!m_pListCtrl || !m_pListCtrl->m_hWnd || !m_hWnd)
 		return;
 
-	// Get scroll info for the appropriate orientation
+	const bool isModern = CGetSetOptions::m_Theme.IsModernStyle();
+
+	// Modern card layout uses single-column ellipsized rows; never show horizontal scrollbar
+	if (isModern && m_orientation == ScrollBarOrientation::Horizontal)
+	{
+		Hide(false);
+		return;
+	}
+
 	int scrollBarType = (m_orientation == ScrollBarOrientation::Vertical) ? SB_VERT : SB_HORZ;
-	
+
 	SCROLLINFO si = { sizeof(SCROLLINFO) };
 	si.fMask = SIF_ALL;
 	m_pListCtrl->GetScrollInfo(scrollBarType, &si);
 
-	// Check if scrollbar is needed
-	bool needsScrollBar = (si.nMax > 0 && si.nPage > 0 && (int)si.nPage <= si.nMax);
-	
+	bool needsScrollBar = (si.nMax > 0 && si.nPage > 0 && static_cast<int>(si.nPage) <= si.nMax);
+
 	if (!needsScrollBar)
 	{
-		if (IsWindowVisible())
-			ShowWindow(SW_HIDE);
+		Hide(false);
 		return;
 	}
 
-	// Get the list control position relative to parent
 	CRect listRectInParent;
 	m_pListCtrl->GetWindowRect(&listRectInParent);
 	m_pParentWnd->ScreenToClient(&listRectInParent);
 
-	// Get parent client rect to ensure we stay within visible area
 	CRect parentClientRect;
 	m_pParentWnd->GetClientRect(&parentClientRect);
 
-	// Calculate scrollbar size based on DPI and hover state
-	int scrollSize = (m_isMouseOver || m_isDragging) ? m_scrollBarHoverWidth : m_scrollBarWidth;
-	if (m_pDPI)
+	int scrollSize = 0;
+	if (isModern)
 	{
-		scrollSize = m_pDPI->Scale(scrollSize);
-	}
-
-	// The list control is clipped by a region to hide the native scrollbar.
-	// searchRowStart is 33 (the height reserved for search bar and options button).
-	int searchRowStart = 33;
-	if (m_pDPI)
-		searchRowStart = m_pDPI->Scale(33);
-	
-	int visibleBottom = parentClientRect.bottom - searchRowStart;
-
-	CRect scrollRect;
-	
-	if (m_orientation == ScrollBarOrientation::Vertical)
-	{
-		// Position the scrollbar on the right side
-		int rightEdge = parentClientRect.right;
-		if (listRectInParent.right < rightEdge)
-			rightEdge = listRectInParent.right;
-
-		scrollRect.left = rightEdge - scrollSize;
-		scrollRect.top = listRectInParent.top;
-		scrollRect.right = rightEdge;
-		scrollRect.bottom = visibleBottom;
+		// Fixed-width container so hovering expands the pill inside without resizing the CWnd
+		scrollSize = m_pDPI ? m_pDPI->Scale(8) : 8;
 	}
 	else
 	{
-		// Position the scrollbar on the bottom
-		// Leave space for the vertical scrollbar on the right
-		int vertScrollWidth = m_scrollBarHoverWidth;  // Use hover width to ensure no overlap
+		scrollSize = (m_isMouseOver || m_isDragging) ? m_scrollBarHoverWidth : m_scrollBarWidth;
+		if (m_pDPI)
+		{
+			scrollSize = m_pDPI->Scale(scrollSize);
+		}
+	}
+
+	int visibleTop = listRectInParent.top;
+	int visibleBottom = parentClientRect.bottom;
+	int visibleRight = parentClientRect.right;
+
+	if (!m_visibleBounds.IsRectEmpty())
+	{
+		int padY = m_pDPI ? m_pDPI->Scale(4) : 4;
+		// Keep a 4px right inset so the outer resize border (HTRIGHT) never collides with the scrollbar
+		int rightInset = m_pDPI ? m_pDPI->Scale(4) : 4;
+		visibleTop = m_visibleBounds.top + padY;
+		visibleBottom = m_visibleBounds.bottom - padY;
+		visibleRight = m_visibleBounds.right - rightInset;
+	}
+	else
+	{
+		int searchRowStart = 33;
+		if (m_pDPI)
+			searchRowStart = m_pDPI->Scale(33);
+
+		visibleBottom = parentClientRect.bottom - searchRowStart;
+		if (listRectInParent.right < visibleRight)
+			visibleRight = listRectInParent.right;
+	}
+
+	CRect scrollRect;
+
+	if (m_orientation == ScrollBarOrientation::Vertical)
+	{
+		scrollRect.left = (std::max)(0, visibleRight - scrollSize);
+		scrollRect.top = visibleTop;
+		scrollRect.right = (std::max)(static_cast<int>(scrollRect.left) + 1, visibleRight);
+		scrollRect.bottom = (std::max)(visibleTop + 1, visibleBottom);
+	}
+	else
+	{
+		int vertScrollWidth = m_scrollBarHoverWidth;
 		if (m_pDPI)
 			vertScrollWidth = m_pDPI->Scale(vertScrollWidth);
-		
-		scrollRect.left = listRectInParent.left;
+
+		scrollRect.left = m_visibleBounds.IsRectEmpty() ? listRectInParent.left : m_visibleBounds.left;
 		scrollRect.top = visibleBottom - scrollSize;
-		scrollRect.right = parentClientRect.right - vertScrollWidth;  // Stop before vertical scrollbar
+		scrollRect.right = visibleRight - vertScrollWidth;
 		scrollRect.bottom = visibleBottom;
 	}
 
-	// Only move if position changed
 	CRect currentRect;
 	GetWindowRect(&currentRect);
 	m_pParentWnd->ScreenToClient(&currentRect);
 
 	if (currentRect != scrollRect)
 	{
-		MoveWindow(&scrollRect);
-	}	
+		MoveWindow(&scrollRect, FALSE);
+	}
 
-	// Ensure visible
-	if (CGetSetOptions::m_showScrollBar && !IsWindowVisible())
+	if ((CGetSetOptions::m_showScrollBar || m_isVisible) && !IsWindowVisible())
 	{
 		ShowWindow(SW_SHOWNA);
 	}
 
-	// Redraw
-	Invalidate();
-	
-	// Bring to front
-	SetWindowPos(&CWnd::wndTop, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+	if (IsWindowVisible())
+	{
+		Invalidate(FALSE);
+		SetWindowPos(&CWnd::wndTop, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+	}
 }
 
 CRect CModernScrollBar::GetThumbRect()
 {
 	CRect thumbRect(0, 0, 0, 0);
-	
+
 	if (!m_pListCtrl || !m_pListCtrl->m_hWnd)
 		return thumbRect;
 
 	CRect clientRect;
 	GetClientRect(&clientRect);
 
-	// Get scroll info for appropriate orientation
 	int scrollBarType = (m_orientation == ScrollBarOrientation::Vertical) ? SB_VERT : SB_HORZ;
-	
+
 	SCROLLINFO si = { sizeof(SCROLLINFO) };
 	si.fMask = SIF_ALL;
 	m_pListCtrl->GetScrollInfo(scrollBarType, &si);
@@ -195,38 +216,39 @@ CRect CModernScrollBar::GetThumbRect()
 		return thumbRect;
 
 	int trackSize = (m_orientation == ScrollBarOrientation::Vertical) ? clientRect.Height() : clientRect.Width();
+	if (trackSize <= 0)
+		return thumbRect;
+
 	int totalRange = si.nMax - si.nMin + 1;
-	
-	// Calculate thumb size proportionally
-	int thumbSize = (int)((double)si.nPage / totalRange * trackSize);
-	
-	// Apply minimum thumb size
+	if (totalRange <= 0)
+		return thumbRect;
+
+	int thumbSize = static_cast<int>(static_cast<double>(si.nPage) / totalRange * trackSize);
+
 	int minSize = m_minThumbSize;
 	if (m_pDPI)
 		minSize = m_pDPI->Scale(m_minThumbSize);
-	
+
 	if (thumbSize < minSize)
 		thumbSize = minSize;
-	
+
 	if (thumbSize > trackSize)
 		thumbSize = trackSize;
 
-	// Calculate thumb position
-	int scrollableRange = totalRange - si.nPage;
-	double scrollRatio = 0;
+	int scrollableRange = totalRange - static_cast<int>(si.nPage);
+	double scrollRatio = 0.0;
 	if (scrollableRange > 0)
-		scrollRatio = (double)si.nPos / scrollableRange;
-	
-	int thumbPos = (int)(scrollRatio * (trackSize - thumbSize));
-	
-	// Clamp to valid range
+		scrollRatio = static_cast<double>(si.nPos - si.nMin) / scrollableRange;
+
+	int thumbPos = static_cast<int>(scrollRatio * (trackSize - thumbSize) + 0.5);
+
 	if (thumbPos < 0) thumbPos = 0;
 	if (thumbPos + thumbSize > trackSize)
 		thumbPos = trackSize - thumbSize;
 
 	if (m_orientation == ScrollBarOrientation::Vertical)
 	{
-		thumbRect.left = -1;
+		thumbRect.left = 0;
 		thumbRect.right = clientRect.Width();
 		thumbRect.top = thumbPos;
 		thumbRect.bottom = thumbPos + thumbSize;
@@ -235,7 +257,7 @@ CRect CModernScrollBar::GetThumbRect()
 	{
 		thumbRect.left = thumbPos;
 		thumbRect.right = thumbPos + thumbSize;
-		thumbRect.top = -1;
+		thumbRect.top = 0;
 		thumbRect.bottom = clientRect.Height();
 	}
 
@@ -244,86 +266,128 @@ CRect CModernScrollBar::GetThumbRect()
 
 void CModernScrollBar::DrawRoundedRect(CDC* pDC, CRect rect, int radius, COLORREF color)
 {
-	// Use GDI+ for anti-aliased rounded rectangles
 	Graphics graphics(pDC->GetSafeHdc());
 	graphics.SetSmoothingMode(SmoothingModeAntiAlias);
-	
-	// Create solid color (no transparency)
+
 	Color gdipColor(255, GetRValue(color), GetGValue(color), GetBValue(color));
 	SolidBrush brush(gdipColor);
-	
-	// Draw rounded rectangle path
+
 	GraphicsPath path;
-	
+
 	int diameter = radius * 2;
-	
-	// Handle very small rectangles
+
 	if (rect.Width() < diameter || rect.Height() < diameter)
 	{
-		// Just draw an ellipse or simple rect
 		if (rect.Width() <= 0 || rect.Height() <= 0)
 			return;
 		path.AddEllipse(rect.left, rect.top, rect.Width(), rect.Height());
 	}
 	else
 	{
-		// Top-left corner
 		path.AddArc(rect.left, rect.top, diameter, diameter, 180, 90);
-		// Top-right corner
 		path.AddArc(rect.right - diameter, rect.top, diameter, diameter, 270, 90);
-		// Bottom-right corner
 		path.AddArc(rect.right - diameter, rect.bottom - diameter, diameter, diameter, 0, 90);
-		// Bottom-left corner
 		path.AddArc(rect.left, rect.bottom - diameter, diameter, diameter, 90, 90);
 		path.CloseFigure();
 	}
-	
+
 	graphics.FillPath(&brush, &path);
 }
 
 void CModernScrollBar::OnPaint()
 {
 	CPaintDC dc(this);
-	
+
 	CRect clientRect;
 	GetClientRect(&clientRect);
-	
-	// Create memory DC for double buffering
+	if (clientRect.Width() <= 0 || clientRect.Height() <= 0)
+	{
+		return;
+	}
+
+	if (CGetSetOptions::m_Theme.IsModernStyle())
+	{
+		const CTheme& theme = CGetSetOptions::m_Theme;
+		const bool onGlass = ModernUI::IsGlassBackdropActive(theme);
+		const float scale = m_pDPI ? (std::max)(1.0f, static_cast<float>(m_pDPI->GetDPI()) / 96.0f) : 1.0f;
+
+		ModernDIBBuffer buf(dc.m_hDC, clientRect.Width(), clientRect.Height());
+		if (buf.IsValid())
+		{
+			if (onGlass)
+			{
+				buf.ClearPremultiplied(ModernUI::ToGdipColor(theme.GlassTintColor(), static_cast<BYTE>(theme.GlassTintAlpha())));
+			}
+			else
+			{
+				buf.ClearPremultiplied(ModernUI::ToGdipColor(theme.MainWindowBG(), 255));
+			}
+
+			CRect thumbRect = GetThumbRect();
+			if (!thumbRect.IsRectEmpty())
+			{
+				const bool active = (m_isMouseOver || m_isDragging);
+				const float pillThickness = active ? (6.0f * scale) : (4.0f * scale);
+				Gdiplus::RectF pillF;
+				if (m_orientation == ScrollBarOrientation::Vertical)
+				{
+					const float x = (static_cast<float>(clientRect.Width()) - pillThickness) * 0.5f;
+					pillF = Gdiplus::RectF(x, static_cast<float>(thumbRect.top), pillThickness, static_cast<float>(thumbRect.Height()));
+				}
+				else
+				{
+					const float y = (static_cast<float>(clientRect.Height()) - pillThickness) * 0.5f;
+					pillF = Gdiplus::RectF(static_cast<float>(thumbRect.left), y, static_cast<float>(thumbRect.Width()), pillThickness);
+				}
+
+				const COLORREF thumbColor = active ? m_thumbHoverColor : m_thumbColor;
+				const BYTE thumbAlpha = active ? 235 : 175;
+
+				ModernGraphicsScope gs(buf);
+				if (gs.IsValid())
+				{
+					ModernUI::FillRoundedRect(
+						gs.G(),
+						pillF,
+						pillThickness * 0.5f,
+						ModernUI::ToGdipColor(thumbColor, thumbAlpha));
+				}
+			}
+
+			buf.BlitTo(dc.m_hDC, 0, 0);
+			return;
+		}
+	}
+
 	CDC memDC;
 	memDC.CreateCompatibleDC(&dc);
-	
+
 	CBitmap memBitmap;
 	memBitmap.CreateCompatibleBitmap(&dc, clientRect.Width(), clientRect.Height());
 	CBitmap* pOldBitmap = memDC.SelectObject(&memBitmap);
-	
-	// Fill with track color (solid background)
+
 	memDC.FillSolidRect(&clientRect, m_trackColor);
-	
-	// Get thumb rect
+
 	CRect thumbRect = GetThumbRect();
-	
+
 	if (!thumbRect.IsRectEmpty())
 	{
 		int radius = m_cornerRadius;
 		if (m_pDPI)
 			radius = m_pDPI->Scale(m_cornerRadius);
-		
-		// Determine thumb color based on state
+
 		COLORREF thumbColor = m_isMouseOver || m_isDragging ? m_thumbHoverColor : m_thumbColor;
-		
-		// Draw the thumb
+
 		DrawRoundedRect(&memDC, thumbRect, radius, thumbColor);
 	}
-	
-	// Copy to screen
+
 	dc.BitBlt(0, 0, clientRect.Width(), clientRect.Height(), &memDC, 0, 0, SRCCOPY);
-	
+
 	memDC.SelectObject(pOldBitmap);
 }
 
 BOOL CModernScrollBar::OnEraseBkgnd(CDC* pDC)
 {
-	// Don't erase - we handle it in OnPaint
 	return TRUE;
 }
 
@@ -334,7 +398,7 @@ void CModernScrollBar::OnMouseMove(UINT nFlags, CPoint point)
 		TRACKMOUSEEVENT tme = { sizeof(TRACKMOUSEEVENT) };
 		tme.dwFlags = TME_LEAVE | TME_HOVER;
 		tme.hwndTrack = m_hWnd;
-		tme.dwHoverTime = 1; // Immediate hover detection
+		tme.dwHoverTime = 1;
 		TrackMouseEvent(&tme);
 		m_trackingMouse = true;
 	}
@@ -342,12 +406,23 @@ void CModernScrollBar::OnMouseMove(UINT nFlags, CPoint point)
 	CRect clientRect;
 	GetClientRect(&clientRect);
 	bool wasMouseOver = m_isMouseOver;
-	m_isMouseOver = clientRect.PtInRect(point);
-	
+	m_isMouseOver = (clientRect.PtInRect(point) != FALSE);
+
+	if (m_isMouseOver || m_isDragging)
+	{
+		KillTimer(TIMER_AUTO_HIDE);
+	}
+
 	if (wasMouseOver != m_isMouseOver)
 	{
-		// Update scrollbar size when hover state changes
-		UpdateScrollBar();
+		if (CGetSetOptions::m_Theme.IsModernStyle())
+		{
+			Invalidate(FALSE);
+		}
+		else
+		{
+			UpdateScrollBar();
+		}
 	}
 
 	if (m_isDragging && m_pListCtrl)
@@ -370,18 +445,22 @@ void CModernScrollBar::OnMouseMove(UINT nFlags, CPoint point)
 void CModernScrollBar::OnMouseLeave()
 {
 	m_trackingMouse = false;
-	
+
 	if (m_isMouseOver)
 	{
 		m_isMouseOver = false;
-		// Update scrollbar size when hover state changes (shrink back)
-		UpdateScrollBar();
+		if (CGetSetOptions::m_Theme.IsModernStyle())
+		{
+			Invalidate(FALSE);
+		}
+		else
+		{
+			UpdateScrollBar();
+		}
 
-		// If we leave the scrollbar area and we are in auto-hide mode, 
-		// restart the timer to hide it eventually
 		if (m_isVisible && !CGetSetOptions::m_showScrollBar && !m_isDragging)
 		{
-			SetTimer(TIMER_AUTO_HIDE, 800, NULL);
+			SetTimer(TIMER_AUTO_HIDE, 1000, NULL);
 		}
 	}
 
@@ -395,51 +474,47 @@ LRESULT CModernScrollBar::OnMouseHover(WPARAM wParam, LPARAM lParam)
 
 void CModernScrollBar::OnLButtonDown(UINT nFlags, CPoint point)
 {
+	KillTimer(TIMER_AUTO_HIDE);
 	CRect thumbRect = GetThumbRect();
-	
+
 	if (thumbRect.PtInRect(point))
 	{
-		// Start dragging the thumb
 		m_isDragging = true;
 		m_dragStartPos = (m_orientation == ScrollBarOrientation::Vertical) ? point.y : point.x;
-		
-		// Get current scroll position in thumb coordinates
 		m_dragStartScrollPos = (m_orientation == ScrollBarOrientation::Vertical) ? thumbRect.top : thumbRect.left;
-		
+
 		SetCapture();
-		Invalidate();
+		Invalidate(FALSE);
 	}
-	else
+	else if (m_pListCtrl && m_pListCtrl->m_hWnd)
 	{
-		// Click on track - page scroll
 		if (m_orientation == ScrollBarOrientation::Vertical)
 		{
 			if (point.y < thumbRect.top)
 			{
 				m_pListCtrl->SendMessage(WM_VSCROLL, SB_PAGEUP, 0);
 			}
-			else if (point.y > thumbRect.bottom)
+			else if (point.y >= thumbRect.bottom)
 			{
 				m_pListCtrl->SendMessage(WM_VSCROLL, SB_PAGEDOWN, 0);
 			}
 		}
 		else
 		{
-			// For horizontal, use Scroll with page width
 			CRect clientRect;
 			m_pListCtrl->GetClientRect(&clientRect);
 			int pageWidth = clientRect.Width();
-			
+
 			if (point.x < thumbRect.left)
 			{
 				m_pListCtrl->Scroll(CSize(-pageWidth, 0));
 			}
-			else if (point.x > thumbRect.right)
+			else if (point.x >= thumbRect.right)
 			{
 				m_pListCtrl->Scroll(CSize(pageWidth, 0));
 			}
 		}
-		
+
 		UpdateScrollBar();
 	}
 
@@ -451,23 +526,51 @@ void CModernScrollBar::OnLButtonUp(UINT nFlags, CPoint point)
 	if (m_isDragging)
 	{
 		m_isDragging = false;
-		ReleaseCapture();
-		Invalidate();
+		if (::GetCapture() == m_hWnd)
+		{
+			ReleaseCapture();
+		}
+
+		CRect clientRect;
+		GetClientRect(&clientRect);
+		m_isMouseOver = (clientRect.PtInRect(point) != FALSE);
+
+		if (!m_isMouseOver && !CGetSetOptions::m_showScrollBar && m_isVisible)
+		{
+			SetTimer(TIMER_AUTO_HIDE, 1000, NULL);
+		}
+
+		Invalidate(FALSE);
 	}
 
 	CWnd::OnLButtonUp(nFlags, point);
 }
 
+void CModernScrollBar::OnCaptureChanged(CWnd* pWnd)
+{
+	if (m_isDragging && pWnd != this)
+	{
+		m_isDragging = false;
+		if (!m_isMouseOver && !CGetSetOptions::m_showScrollBar && m_isVisible)
+		{
+			SetTimer(TIMER_AUTO_HIDE, 1000, NULL);
+		}
+		Invalidate(FALSE);
+	}
+
+	CWnd::OnCaptureChanged(pWnd);
+}
+
 void CModernScrollBar::ScrollToPosition(int thumbPos)
 {
-	if (!m_pListCtrl)
+	if (!m_pListCtrl || !m_pListCtrl->m_hWnd)
 		return;
 
 	CRect clientRect;
 	GetClientRect(&clientRect);
 
 	int scrollBarType = (m_orientation == ScrollBarOrientation::Vertical) ? SB_VERT : SB_HORZ;
-	
+
 	SCROLLINFO si = { sizeof(SCROLLINFO) };
 	si.fMask = SIF_ALL;
 	m_pListCtrl->GetScrollInfo(scrollBarType, &si);
@@ -476,49 +579,61 @@ void CModernScrollBar::ScrollToPosition(int thumbPos)
 		return;
 
 	int trackSize = (m_orientation == ScrollBarOrientation::Vertical) ? clientRect.Height() : clientRect.Width();
+	if (trackSize <= 0)
+		return;
+
 	int totalRange = si.nMax - si.nMin + 1;
-	
-	// Calculate thumb size
-	int thumbSize = (int)((double)si.nPage / totalRange * trackSize);
+	if (totalRange <= 0)
+		return;
+
+	int thumbSize = static_cast<int>(static_cast<double>(si.nPage) / totalRange * trackSize);
 	int minSize = m_minThumbSize;
 	if (m_pDPI)
 		minSize = m_pDPI->Scale(m_minThumbSize);
 	if (thumbSize < minSize)
 		thumbSize = minSize;
+	if (thumbSize > trackSize)
+		thumbSize = trackSize;
 
-	// Clamp thumb position
 	if (thumbPos < 0) thumbPos = 0;
 	if (thumbPos > trackSize - thumbSize)
 		thumbPos = trackSize - thumbSize;
 
-	// Calculate new scroll position
 	int scrollableTrack = trackSize - thumbSize;
-	int scrollableRange = totalRange - si.nPage;
-	
-	int newPos = 0;
-	if (scrollableTrack > 0)
-		newPos = (int)((double)thumbPos / scrollableTrack * scrollableRange);
+	int scrollableRange = totalRange - static_cast<int>(si.nPage);
+
+	int newPos = si.nMin;
+	if (scrollableTrack > 0 && scrollableRange > 0)
+	{
+		newPos = si.nMin + static_cast<int>(static_cast<double>(thumbPos) / scrollableTrack * scrollableRange + 0.5);
+	}
+	if (newPos < si.nMin) newPos = si.nMin;
+	if (newPos > si.nMin + scrollableRange) newPos = si.nMin + scrollableRange;
 
 	if (m_orientation == ScrollBarOrientation::Vertical)
 	{
-		// Use Scroll method for smoother scrolling with virtual lists
-		CQListCtrl* pQListCtrl = (CQListCtrl*)m_pListCtrl;
+		CQListCtrl* pQListCtrl = static_cast<CQListCtrl*>(m_pListCtrl);
 		int rowHeight = pQListCtrl->GetRowHeight();
+		CRect rcFirstItem;
+		if (m_pListCtrl->GetItemCount() > 0 && m_pListCtrl->GetItemRect(0, &rcFirstItem, LVIR_BOUNDS) && rcFirstItem.Height() > 0)
+		{
+			rowHeight = rcFirstItem.Height();
+		}
+
 		int currentTop = m_pListCtrl->GetTopIndex();
-		
 		if (rowHeight > 0)
 		{
 			int deltaRows = newPos - currentTop;
 			int deltaPixels = deltaRows * rowHeight;
-			
+
 			if (deltaPixels != 0)
 			{
 				m_pListCtrl->Scroll(CSize(0, deltaPixels));
+				m_pListCtrl->UpdateWindow();
 			}
 		}
 		else
 		{
-			// Fallback if row height is not available
 			si.fMask = SIF_POS;
 			si.nPos = newPos;
 			m_pListCtrl->SetScrollInfo(SB_VERT, &si);
@@ -527,52 +642,77 @@ void CModernScrollBar::ScrollToPosition(int thumbPos)
 	}
 	else
 	{
-		// Horizontal scrolling - use Scroll method for more reliable scrolling
 		int currentScrollPos = m_pListCtrl->GetScrollPos(SB_HORZ);
 		int deltaPixels = newPos - currentScrollPos;
-		
+
 		if (deltaPixels != 0)
 		{
 			m_pListCtrl->Scroll(CSize(deltaPixels, 0));
+			m_pListCtrl->UpdateWindow();
 		}
 	}
-	
-	Invalidate();
+
+	Invalidate(FALSE);
+	UpdateWindow();
 }
 
 void CModernScrollBar::Show(bool animate)
 {
-	m_isVisible = true;
-	ShowWindow(SW_SHOWNA);
-	
-	// Kill any pending hide timer
-	KillTimer(TIMER_AUTO_HIDE);
-	
-	// Start auto-hide timer (hide after 800ms of inactivity)
-	// Only if the option to always show scrollbar is NOT enabled
-	if (!CGetSetOptions::m_showScrollBar)
+	if (!m_pListCtrl || !m_pListCtrl->m_hWnd || !m_hWnd)
+		return;
+
+	if (CGetSetOptions::m_Theme.IsModernStyle() && m_orientation == ScrollBarOrientation::Horizontal)
 	{
-		SetTimer(TIMER_AUTO_HIDE, 800, NULL);
+		Hide(false);
+		return;
 	}
-	
+
+	int scrollBarType = (m_orientation == ScrollBarOrientation::Vertical) ? SB_VERT : SB_HORZ;
+	SCROLLINFO si = { sizeof(SCROLLINFO) };
+	si.fMask = SIF_ALL;
+	m_pListCtrl->GetScrollInfo(scrollBarType, &si);
+	bool needsScrollBar = (si.nMax > 0 && si.nPage > 0 && static_cast<int>(si.nPage) <= si.nMax);
+
+	if (!needsScrollBar)
+	{
+		Hide(false);
+		return;
+	}
+
+	m_isVisible = true;
+	KillTimer(TIMER_AUTO_HIDE);
+
+	if (!CGetSetOptions::m_showScrollBar && !m_isMouseOver && !m_isDragging)
+	{
+		SetTimer(TIMER_AUTO_HIDE, 1200, NULL);
+	}
+
 	UpdateScrollBar();
 }
 
 void CModernScrollBar::Hide(bool animate)
 {
 	m_isVisible = false;
-	ShowWindow(SW_HIDE);
-	KillTimer(TIMER_AUTO_HIDE);
+	if (m_hWnd)
+	{
+		// A resize or filter can remove the scroll range before button-up.
+		m_isDragging = false;
+		m_isMouseOver = false;
+		m_trackingMouse = false;
+		if (::GetCapture() == m_hWnd)
+			ReleaseCapture();
+		if (IsWindowVisible())
+			ShowWindow(SW_HIDE);
+		KillTimer(TIMER_AUTO_HIDE);
+	}
 }
 
 void CModernScrollBar::OnTimer(UINT_PTR nIDEvent)
 {
 	if (nIDEvent == TIMER_AUTO_HIDE)
 	{
-		// Don't hide if mouse is over or dragging
 		if (!m_isMouseOver && !m_isDragging)
 		{
-			// Don't auto-hide if the option to always show scrollbar is enabled
 			if (!CGetSetOptions::m_showScrollBar)
 			{
 				Hide(true);

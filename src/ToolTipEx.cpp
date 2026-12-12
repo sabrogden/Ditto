@@ -5,6 +5,7 @@
 #include "Options.h"
 #include "ActionEnums.h"
 #include "HyperLink.h"
+#include "ModernUI.h"
 #include <Richedit.h>
 
 #ifdef _DEBUG
@@ -145,6 +146,8 @@ BOOL CToolTipEx::Create(CWnd *pParentWnd)
 	m_folderPathStatic.SetFont(&m_clipDataFont);
 	m_folderPathStatic.SetBkColor(CGetSetOptions::m_Theme.DescriptionWindowBG());
 	m_folderPathStatic.SetTextColor(CGetSetOptions::m_Theme.DescriptionWindowText());
+
+	ModernUI::ApplyWindowThemeEffects(m_hWnd, CGetSetOptions::m_Theme, true);
 	
 	m_saveWindowLockout = false;
 
@@ -153,6 +156,14 @@ BOOL CToolTipEx::Create(CWnd *pParentWnd)
 
 BOOL CToolTipEx::Show(CPoint point)
 {
+	ModernUI::ApplyWindowThemeEffects(m_hWnd, CGetSetOptions::m_Theme, true);
+	m_RichEdit.SetBackgroundColor(FALSE, CGetSetOptions::m_Theme.DescriptionWindowBG());
+	m_clipDataStatic.SetBkColor(CGetSetOptions::m_Theme.DescriptionWindowBG());
+	m_clipDataStatic.SetTextColor(CGetSetOptions::m_Theme.DescriptionWindowText());
+	m_folderPathStatic.SetBkColor(CGetSetOptions::m_Theme.DescriptionWindowBG());
+	m_folderPathStatic.SetTextColor(CGetSetOptions::m_Theme.DescriptionWindowText());
+	m_DittoWindow.SetCaptionColors(CGetSetOptions::m_Theme.CaptionLeft(), CGetSetOptions::m_Theme.CaptionRight(), CGetSetOptions::m_Theme.Border());
+
 	m_showingText = false;
 	m_showingRTF = false;
 	m_showingHTML = false;
