@@ -721,6 +721,12 @@
     <ClCompile Include="src\RulerRichEditCtrl\StdGrfx.cpp" />
     <ClCompile Include="src\RulerRichEditCtrl\TextFile\TextFile.cpp" />
     <ClCompile Include="src\SaveAnimation.cpp" />
+    <ClCompile Include="src\Retention.cpp" />
+    <ClCompile Include="src\RetentionCore.cpp">
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+    </ClCompile>
+    <ClCompile Include="src\RetentionRulesDlg.cpp" />
+    <ClCompile Include="src\RetentionRuleEditDlg.cpp" />
     <ClCompile Include="src\ScriptEditor.cpp" />
     <ClCompile Include="src\ScrollHelper.cpp" />
     <ClCompile Include="src\SearchEditBox.cpp" />
@@ -935,6 +941,10 @@
     <ClInclude Include="src\RulerRichEditCtrl\StdGrfx.h" />
     <ClInclude Include="src\RulerRichEditCtrl\TextFile\TextFile.h" />
     <ClInclude Include="src\SaveAnimation.h" />
+    <ClInclude Include="src\Retention.h" />
+    <ClInclude Include="src\RetentionCore.h" />
+    <ClInclude Include="src\RetentionRulesDlg.h" />
+    <ClInclude Include="src\RetentionRuleEditDlg.h" />
     <ClInclude Include="src\ScriptEditor.h" />
     <ClInclude Include="src\ScrollHelper.h" />
     <ClInclude Include="src\SearchEditBox.h" />

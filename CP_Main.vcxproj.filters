@@ -325,6 +325,18 @@
     <ClCompile Include="src\ScriptEditor.cpp">
       <Filter>src</Filter>
     </ClCompile>
+    <ClCompile Include="src\Retention.cpp">
+      <Filter>src</Filter>
+    </ClCompile>
+    <ClCompile Include="src\RetentionCore.cpp">
+      <Filter>src</Filter>
+    </ClCompile>
+    <ClCompile Include="src\RetentionRulesDlg.cpp">
+      <Filter>src</Filter>
+    </ClCompile>
+    <ClCompile Include="src\RetentionRuleEditDlg.cpp">
+      <Filter>src</Filter>
+    </ClCompile>
     <ClCompile Include="src\ScrollHelper.cpp">
       <Filter>src</Filter>
     </ClCompile>
@@ -839,6 +851,18 @@
       <Filter>src</Filter>
     </ClInclude>
     <ClInclude Include="src\ScriptEditor.h">
+      <Filter>src</Filter>
+    </ClInclude>
+    <ClInclude Include="src\Retention.h">
+      <Filter>src</Filter>
+    </ClInclude>
+    <ClInclude Include="src\RetentionCore.h">
+      <Filter>src</Filter>
+    </ClInclude>
+    <ClInclude Include="src\RetentionRulesDlg.h">
+      <Filter>src</Filter>
+    </ClInclude>
+    <ClInclude Include="src\RetentionRuleEditDlg.h">
       <Filter>src</Filter>
     </ClInclude>
     <ClInclude Include="src\ScrollHelper.h">

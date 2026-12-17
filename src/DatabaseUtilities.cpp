@@ -5,6 +5,7 @@
 #include "stdafx.h"
 #include "CP_Main.h"
 #include "DatabaseUtilities.h"
+#include "Retention.h"
 #include "ProcessPaste.h"
 #include <io.h>
 #include "Path.h"
@@ -482,6 +483,9 @@ BOOL ValidDB(CString csPath, BOOL bUpgrade)
 		db.execDML(_T("CREATE INDEX IF NOT EXISTS Main_ShortCut2 on Main(lShortCut DESC, globalShortCut DESC)"));
 		db.execDML(_T("CREATE INDEX IF NOT EXISTS Main_MoveToGroup on Main(MoveToGroupShortCut DESC, GlobalMoveToGroupShortCut DESC)"));
 		db.execDML(_T("CREATE INDEX IF NOT EXISTS Main_CRC on Main(CRC ASC)"));
+
+		//columns and tables used by the retention rules, a failure here doesn't make the db unusable
+		RetentionManager::EnsureSchema(csPath);
 	}
 	CATCH_SQLITE_EXCEPTION_AND_RETURN(FALSE)
 
@@ -766,6 +770,8 @@ BOOL CreateDB(CString csFile)
 		db.execDML(_T("CREATE INDEX IF NOT EXISTS Main_CRC on Main(CRC ASC)"));
 
 		db.close();
+
+		RetentionManager::EnsureSchema(csFile);
 	}
 	CATCH_SQLITE_EXCEPTION_AND_RETURN(FALSE)
 
@@ -843,7 +849,7 @@ BOOL RepairDatabase()
 
 BOOL RemoveOldEntries(bool checkIdleTime)
 {
-	Log(StrF(_T("Beginning of RemoveOldEntries MaxEntries: %d - Keep days: %d"), CGetSetOptions::GetMaxEntries(), CGetSetOptions::GetExpiredEntries()));
+	Log(_T("Beginning of RemoveOldEntries"));
 
 	try
 	{
@@ -851,75 +857,7 @@ BOOL RemoveOldEntries(bool checkIdleTime)
 		CString csDbPath = CGetSetOptions::GetDBPath();
 		db.open(csDbPath);
 
-		if (CGetSetOptions::GetCheckForMaxEntries())
-		{
-			long lMax = CGetSetOptions::GetMaxEntries();
-			if (lMax >= 0)
-			{
-				CClipIDs IDs;
-				int clipId;
-
-				CppSQLite3Query q = db.execQueryEx(_T("SELECT lID, lShortCut, lParentID, lDontAutoDelete, stickyClipOrder, stickyClipGroupOrder FROM Main WHERE bIsGroup = 0 ORDER BY clipOrder DESC LIMIT -1 OFFSET %d"), lMax);
-				while (q.eof() == false)
-				{
-					int shortcut = q.getIntField(_T("lShortCut"));
-					int dontDelete = q.getIntField(_T("lDontAutoDelete"));
-					int parentId = q.getIntField(_T("lParentID"));
-					double stickyClipOrder = q.getFloatField(_T("stickyClipOrder"));
-					double stickyClipGroupOrder = q.getFloatField(_T("stickyClipGroupOrder"));
-
-					//Only delete entries that have no shortcut and don't have the flag set and aren't in groups and 
-					if (shortcut == 0 &&
-						dontDelete == 0 &&
-						parentId <= 0 &&
-						stickyClipOrder == -(2147483647) &&
-						stickyClipGroupOrder == -(2147483647))
-					{
-						clipId = q.getIntField(_T("lID"));
-						IDs.Add(clipId);
-						Log(StrF(_T("From MaxEntries - Deleting Id: %d"), clipId));
-					}
-
-					q.nextRow();
-				}
-
-				if (IDs.GetCount() > 0)
-				{
-					IDs.DeleteIDs(false, db);
-				}
-			}
-		}
-
-		if (CGetSetOptions::GetCheckForExpiredEntries())
-		{
-			long lExpire = CGetSetOptions::GetExpiredEntries();
-
-			if (lExpire)
-			{
-				CTime now = CTime::GetCurrentTime();
-				now -= CTimeSpan(lExpire, 0, 0, 0);
-
-				CClipIDs IDs;
-
-				CppSQLite3Query q = db.execQueryEx(_T("SELECT lID FROM Main ")
-					_T("WHERE lastPasteDate < %d AND ")
-					_T("bIsGroup = 0 AND lShortCut = 0 AND lParentID <= 0 AND lDontAutoDelete = 0 AND stickyClipOrder = -(2147483647) AND stickyClipGroupOrder = -(2147483647)"), (int)now.GetTime());
-
-				while (q.eof() == false)
-				{
-					IDs.Add(q.getIntField(_T("lID")));
-
-					Log(StrF(_T("From Clips Expire - Deleting Id: %d"), q.getIntField(_T("lID"))));
-
-					q.nextRow();
-				}
-
-				if (IDs.GetCount() > 0)
-				{
-					IDs.DeleteIDs(false, db);
-				}
-			}
-		}
+		RetentionManager::RunCleanup(csDbPath);
 
 		int toDeleteCount = db.execScalar(_T("SELECT COUNT(clipID) FROM MainDeletes"));
 

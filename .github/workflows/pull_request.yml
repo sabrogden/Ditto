@@ -23,4 +23,8 @@ jobs:
         run: nuget restore ${{env.SOLUTION_FILE_PATH}}
         
       - name: Build 64bit
-        run: msbuild CP_Main_10.sln /p:Configuration=Release /p:Platform=x64
+        run: msbuild CP_Main_10.sln /p:Configuration=Release /p:Platform=x64
+
+      - name: Retention rule tests
+        shell: cmd
+        run: tests\retention\run.bat

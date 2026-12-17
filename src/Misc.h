@@ -166,6 +166,7 @@ __int64 GetLastWriteTime(const CString &csFile);
 #define WM_REFRESH_FOOTER WM_USER + 232
 #define WM_PASTE_CLIP WM_USER + 233
 #define WM_EDIT_CLIP WM_USER + 234
+#define WM_RETENTION_CLIP_SAVED WM_USER + 240
 
 
 #if !defined(_BITSET_)

@@ -194,6 +194,8 @@ public:
 	void RefreshShowInTaskBar();
 
 	void SetActiveGroupId(int groupId);
+	// the group the next copy goes into, -1 if none. GetActiveGroupId is for that copy and clears it
+	int PeekActiveGroupId() const;
 	int GetActiveGroupId();
 
 	void SetCopyReason(CopyReasonEnum::CopyReason copyReason);

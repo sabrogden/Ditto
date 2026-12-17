@@ -4,6 +4,7 @@
 #include "stdafx.h"
 #include "CP_Main.h"
 #include "MainFrm.h"
+#include "Retention.h"
 #include "afxole.h"
 #include "Misc.h"
 #include "CopyProperties.h"
@@ -81,6 +82,7 @@ BEGIN_MESSAGE_MAP(CMainFrame, CFrameWnd)
 	ON_COMMAND(ID_FIRST_DELETEALLNONUSEDCLIPS, &CMainFrame::OnFirstDeleteallnonusedclips)
 	ON_MESSAGE(WM_PASTE_CLIP, OnPasteClip)
 	ON_MESSAGE(WM_EDIT_CLIP, OnEditClip)
+	ON_MESSAGE(WM_RETENTION_CLIP_SAVED, OnRetentionClipSaved)
 
 	ON_WM_SETFOCUS()
 END_MESSAGE_MAP()
@@ -171,7 +173,7 @@ int CMainFrame::OnCreate(LPCREATESTRUCT lpCreateStruct)
 
     //SetTimer(CLOSE_WINDOW_TIMER, ONE_HOUR*24, 0);
 	SetTimer(REMOVE_OLD_TEMP_FILES, ONE_HOUR * 6, 0);
-    SetTimer(REMOVE_OLD_ENTRIES_TIMER, ONE_MINUTE*15, 0);
+    SetTimer(REMOVE_OLD_ENTRIES_TIMER, RetentionManager::CleanupTimerMs(), 0);
 	SetTimer(CLOSE_NO_DB_WINDOW_TIMER, 10000, 0);
 
 	//found on some computers GetTickCount gettickcount returns a smaller value than other, can't explain
@@ -748,6 +750,13 @@ void CMainFrame::OnTimer(UINT_PTR nIDEvent)
             }
 			break;
 
+		case RETENTION_AFTER_COPY_TIMER:
+			{
+				KillTimer(RETENTION_AFTER_COPY_TIMER);
+				m_thread.FireDeleteEntries();
+			}
+			break;
+
 		case REMOVE_OLD_TEMP_FILES:
 			{
             	m_thread.FireRemoveTempFiles();
@@ -913,6 +922,24 @@ void CMainFrame::OnUpdateFirstToggleConnectCV(CCmdUI *pCmdUI)
     theApp.UpdateMenuConnectCV(pCmdUI->m_pMenu, ID_FIRST_TOGGLECONNECTCV);
 }
 
+// wParam: 0 = a clip was saved, 1 = the retention rules changed, 2 = the rules changed and the cleanup should run now
+LRESULT CMainFrame::OnRetentionClipSaved(WPARAM wParam, LPARAM lParam)
+{
+	if (wParam == 0)
+	{
+		//wait for a burst of copies to end before applying count and size limits
+		SetTimer(RETENTION_AFTER_COPY_TIMER, 3000, 0);
+		return TRUE;
+	}
+
+	SetTimer(REMOVE_OLD_ENTRIES_TIMER, RetentionManager::CleanupTimerMs(), 0);
+	if (wParam == 2)
+	{
+		m_thread.FireDeleteEntries();
+	}
+	return TRUE;
+}
+
 LRESULT CMainFrame::OnClipboardCopied(WPARAM wParam, LPARAM lParam)
 {
 	Log(_T("Start of function OnClipboardCopied, adding clip to thread for processing"));
@@ -1043,6 +1070,8 @@ LRESULT CMainFrame::OnLoadClipOnClipboard(WPARAM wParam, LPARAM lParam)
 		paste.m_pasteOptions.m_delayRenderLockout = GetTickCount();
 
 		LogSendRecieveInfo("---------OnLoadClipOnClipboard - Before PutFormats on clipboard");
+
+		paste.m_pOle->KeepRemoteFileFormats(pClip->m_Formats);
 
 		paste.m_pOle->PutFormatOnClipboard(&pClip->m_Formats);
 		paste.m_pOle->CacheGlobalData(theApp.m_cfIgnoreClipboard, NewGlobalP("Ignore", sizeof("Ignore")));
