@@ -379,6 +379,10 @@ void CGetSetOptions::ConverSettingsToIni()
 	SetCheckForExpiredEntries(GetCheckForExpiredEntries());
 	SetMaxEntries(GetMaxEntries());
 	SetExpiredEntries(GetExpiredEntries());
+	if (GetRetentionRulesXml() != _T(""))
+	{
+		SetRetentionRulesXml(GetRetentionRulesXml());
+	}
 	SetTripCopyCount(GetTripCopyCount());
 	SetTripPasteCount(GetTripPasteCount());
 	SetTripDate(GetTripDate());
@@ -2872,6 +2876,22 @@ void CGetSetOptions::SetCleanRTFBeforeDrawing(BOOL val)
 {
 	m_cleanRTFBeforeDrawing = true;
 	SetProfileLong("CleanRTFBeforeDrawing", val);
+}
+
+CString CGetSetOptions::GetRetentionRulesXml()
+{
+	return GetProfileString("RetentionRulesXml", "");
+}
+
+BOOL CGetSetOptions::SetRetentionRulesXml(CString val)
+{
+	//these decide what gets deleted, so read them back instead of trusting the write
+	return SetProfileString(_T("RetentionRulesXml"), val) && GetRetentionRulesXml() == val;
+}
+
+long CGetSetOptions::GetRetentionMaxDeletesPerRun()
+{
+	return GetProfileLong("RetentionMaxDeletesPerRun", 2000);
 }
 
 BOOL CGetSetOptions::GetDisableExpireClipsConfig()

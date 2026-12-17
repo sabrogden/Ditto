@@ -25,6 +25,7 @@
 #define DELAYED_SHOW_DITTO_TIMER		16
 #define SET_WINDOWS_THEME_TIMER			17
 #define CLOSE_NO_DB_WINDOW_TIMER        18
+#define RETENTION_AFTER_COPY_TIMER		19
 
 class CMainFrame: public CFrameWnd
 {
@@ -153,5 +154,6 @@ DECLARE_MESSAGE_MAP()public:
 	afx_msg void OnFirstDeleteallnonusedclips();
     afx_msg LRESULT OnPasteClip(WPARAM wParam, LPARAM lParam);
     afx_msg LRESULT OnEditClip(WPARAM wParam, LPARAM lParam);
+    afx_msg LRESULT OnRetentionClipSaved(WPARAM wParam, LPARAM lParam);
     afx_msg void OnSetFocus(CWnd* pOldWnd);
 };

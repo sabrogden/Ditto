@@ -11,6 +11,10 @@
 #include "GroupCombo.h"
 #include "RichEditCtrlEx.h"
 #include "DialogResizer.h"
+#include "Retention.h"
+
+#include <atomic>
+#include <thread>
 
 /////////////////////////////////////////////////////////////////////////////
 // CCopyProperties dialog
@@ -20,6 +24,7 @@ class CCopyProperties : public CDialog
 // Construction
 public:
 	CCopyProperties(long lCopyID, CWnd* pParent = NULL, CClip *pMemoryClip = NULL);   // standard constructor
+	virtual ~CCopyProperties();
 
 // Dialog Data
 	//{{AFX_DATA(CCopyProperties)
@@ -68,6 +73,16 @@ protected:
 	CClip m_clip;
 	bool m_mouseDownOnCaption;
 
+	// which retention rule applies to the clip, determined on a worker thread
+	std::thread m_retentionThread;
+	std::atomic<bool> m_retentionCancel{ false };
+	Retention::RuleSet m_retentionRules;
+	Retention::Decision m_retentionDecision;
+	bool m_retentionFound = false;
+
+	void StartRetentionInfo();
+	void StopRetentionInfo();
+
 	void LoadDataIntoCClip(CClip &Clip);
 	void LoadDataFromCClip(CClip &Clip);
 	BOOL CheckGlobalHotKey(CClip &clip);
@@ -81,6 +96,8 @@ protected:
 	virtual void OnCancel();
 	afx_msg void OnActivate(UINT nState, CWnd* pWndOther, BOOL bMinimized);
 	afx_msg void OnSize(UINT nType, int cx, int cy);
+	afx_msg void OnDestroy();
+	afx_msg LRESULT OnRetentionInfoReady(WPARAM wParam, LPARAM lParam);
 	//}}AFX_MSG
 	DECLARE_MESSAGE_MAP()
 public:

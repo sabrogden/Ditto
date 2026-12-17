@@ -150,6 +150,15 @@ public:
 	int m_moveToGroupShortCut;
 	BOOL m_globalMoveToGroupShortCut;
 	CopyReasonEnum::CopyReason m_copyReason;
+	// where the clip came from, used by the retention rules
+	CString m_sourceApp;
+	bool m_fromNetwork;
+	//true if m_sourceApp and m_fromNetwork say where this clip came from (not the case for imports, clips made in the editor, ...)
+	bool m_originKnown;
+	// stop reading the clipboard once the copy is larger than this, 0 = no limit
+	__int64 m_earlyDropSize;
+
+	bool IsSavedSticky() const { return m_addToDbStickyEnum != AddToDbStickyEnum::INVALID; }
 
 	virtual CString Description() { return m_Desc; }
 	virtual void Description(CString csValue) { m_Desc = csValue; }

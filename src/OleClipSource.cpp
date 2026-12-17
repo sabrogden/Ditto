@@ -1259,6 +1259,27 @@ void COleClipSource::Typoglycemia(CClip &clip)
 
 }
 
+static void CopyFormat(CClipFormats& from, CLIPFORMAT type, CClipFormats& to)
+{
+	CClipFormat* pFound = from.FindFormat(type);
+	if (pFound == NULL || pFound->m_hgData == NULL)
+		return;
+
+	CClipFormat copy(type, NewGlobalH(pFound->m_hgData, GlobalSize(pFound->m_hgData)));
+	to.Add(copy);
+	copy.m_autoDeleteData = false; //owned by the list
+}
+
+void COleClipSource::KeepRemoteFileFormats(CClipFormats& formats)
+{
+	// files received from another computer are only requested from it when they are pasted
+	if (formats.FindFormat(theApp.m_RemoteCF_HDROP) == NULL)
+		return;
+
+	CopyFormat(formats, theApp.m_RemoteCF_HDROP, m_remoteFileFormats);
+	CopyFormat(formats, CF_HDROP, m_remoteFileFormats);
+}
+
 INT_PTR COleClipSource::PutFormatOnClipboard(CClipFormats *pFormats)
 {
 	Log(_T("Start of put format on clipboard"));
@@ -1355,7 +1376,15 @@ BOOL COleClipSource::OnRenderGlobalData(LPFORMATETC lpFormatEtc, HGLOBAL* phGlob
 
 		if(m_ClipIDs.GetCount() > 0)
 		{
-			clip.LoadFormats(m_ClipIDs[0]);
+			if (m_remoteFileFormats.GetSize() > 0)
+			{
+				CopyFormat(m_remoteFileFormats, theApp.m_RemoteCF_HDROP, clip.m_Formats);
+				CopyFormat(m_remoteFileFormats, CF_HDROP, clip.m_Formats);
+			}
+			else
+			{
+				clip.LoadFormats(m_ClipIDs[0]);
+			}
 
 			CClipFormat *pDittoDelayCF_HDROP = clip.m_Formats.FindFormat(theApp.m_RemoteCF_HDROP);
 			CClipFormat *pCF_HDROP = clip.m_Formats.FindFormat(CF_HDROP);

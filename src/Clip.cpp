@@ -5,6 +5,7 @@
 #include "stdafx.h"
 #include "CP_Main.h"
 #include "Clip.h"
+#include "Retention.h"
 #include "DatabaseUtilities.h"
 #include "Crc32Dynamic.h"
 #include "sqlite\CppSQLite3.h"
@@ -234,7 +235,10 @@ CClip::CClip() :
 	m_clipGroupOrder(0),
 	m_globalShortCut(FALSE),
 	m_moveToGroupShortCut(0),
-	m_globalMoveToGroupShortCut(FALSE)
+	m_globalMoveToGroupShortCut(FALSE),
+	m_fromNetwork(false),
+	m_originKnown(false),
+	m_earlyDropSize(0)
 {
 	m_copyReason = CopyReasonEnum::COPY_TO_UNKOWN;
 	m_addToDbStickyEnum = AddToDbStickyEnum::INVALID;
@@ -260,6 +264,9 @@ void CClip::Clear()
 	m_globalShortCut = FALSE;
 	m_moveToGroupShortCut = 0;
 	m_globalMoveToGroupShortCut = 0;
+	m_sourceApp = _T("");
+	m_fromNetwork = false;
+	m_originKnown = false;
 	
 	EmptyFormats();
 }
@@ -279,6 +286,9 @@ const CClip& CClip::operator=(const CClip &clip)
 	m_csQuickPaste = clip.m_csQuickPaste;
 	m_moveToGroupShortCut = clip.m_moveToGroupShortCut;
 	m_globalMoveToGroupShortCut = clip.m_globalMoveToGroupShortCut;
+	m_sourceApp = clip.m_sourceApp;
+	m_fromNetwork = clip.m_fromNetwork;
+	m_originKnown = clip.m_originKnown;
 
 	INT_PTR nCount = clip.m_Formats.GetSize();
 	
@@ -482,6 +492,7 @@ int CClip::LoadFromClipboard(CClipTypes* pClipTypes, bool checkClipboardIgnore, 
 	}
 
 	INT_PTR nSize;
+	__int64 totalSize = 0;
 	CClipFormat cf;
 	INT_PTR numTypes = pTypes->GetSize();
 
@@ -537,6 +548,19 @@ int CClip::LoadFromClipboard(CClipTypes* pClipTypes, bool checkClipboardIgnore, 
 					cs.Format(_T("Maximum clip size reached max size = %d, clip size = %d"), CGetSetOptions::m_lMaxClipSizeInBytes, nSize);
 					Log(cs);
 
+					oleData.Release();
+					return -1;
+				}
+
+				totalSize += nSize;
+				if (m_earlyDropSize > 0 && totalSize > m_earlyDropSize)
+				{
+					Log(StrF(_T("Retention: not storing this copy, it is larger than %I64d bytes"), m_earlyDropSize));
+
+					cf.Free();
+					cf.m_hgData = 0;
+					cfDesc.Free();
+					cfDesc.m_hgData = 0;
 					oleData.Release();
 					return -1;
 				}
@@ -766,6 +790,9 @@ bool CClip::SetDescFromType()
 
 bool CClip::AddToDB(bool bCheckForDuplicates)
 {
+	// the row and the data are written one after the other, no cleanup may delete the clip in between
+	Retention::ClipWriteScope writing;
+
 	bool bResult;
 	try
 	{
@@ -788,24 +815,31 @@ bool CClip::AddToDB(bool bCheckForDuplicates)
 								m_clipOrder, nID);
 
 				int ret = theApp.m_db.execDML(sql);
-
-				int groupRet = -1;
-
-				if(m_parentId > -1)
+				if (ret > 0)
 				{
-					sql.Format(_T("UPDATE Main SET clipGroupOrder = %f where lID = %d;"), 
-						m_clipGroupOrder, nID);
+					RetentionManager::SaveCopyInfo(nID, *this);
 
-					groupRet = theApp.m_db.execDML(sql);
+					int groupRet = -1;
+
+					if(m_parentId > -1)
+					{
+						sql.Format(_T("UPDATE Main SET clipGroupOrder = %f where lID = %d;"), 
+							m_clipGroupOrder, nID);
+
+						groupRet = theApp.m_db.execDML(sql);
+					}
+
+
+					m_id = nID;
+
+					Log(StrF(_T("Found duplicate clip in db, Id: %d, ParentId: %d crc: %d, NewOrder: %f, GroupOrder %f, Ret: %d, GroupRet: %d, SQL: %s"), 
+											nID, m_parentId, m_CRC, m_clipOrder, m_clipGroupOrder, ret, groupRet, sql));
+
+					return true;
 				}
 
-
-				m_id = nID;
-
-				Log(StrF(_T("Found duplicate clip in db, Id: %d, ParentId: %d crc: %d, NewOrder: %f, GroupOrder %f, Ret: %d, GroupRet: %d, SQL: %s"), 
-										nID, m_parentId, m_CRC, m_clipOrder, m_clipGroupOrder, ret, groupRet, sql));
-
-				return true;
+				//deleted by another thread after it was found, save this copy as a new clip
+				Log(StrF(_T("Duplicate clip %d no longer exists, adding the copy as a new clip"), nID));
 			}
 		}
 	}
@@ -862,7 +896,12 @@ int CClip::FindDuplicate()
 			if (CGetSetOptions::m_allowBackToBackDuplicates == FALSE)
 			{
 				if (m_CRC == m_LastAddedCRC)
-					return m_lastAddedID;
+				{
+					//it may have been deleted since, by the retention rules for example
+					CppSQLite3Query q = theApp.m_db.execQueryEx(_T("SELECT lID FROM Main WHERE lID = %d"), m_lastAddedID);
+					if (q.eof() == false)
+						return m_lastAddedID;
+				}
 			}
 		}
 		else
@@ -985,6 +1024,11 @@ bool CClip::AddToMainTable()
 
 		m_LastAddedCRC = m_CRC;
 		m_lastAddedID = m_id;
+
+		if (m_bIsGroup == FALSE)
+		{
+			RetentionManager::SaveCopyInfo(m_id, *this);
+		}
 	}
 	CATCH_SQLITE_EXCEPTION_AND_RETURN(false)
 	
@@ -2062,6 +2106,8 @@ bool CClip::AddFileDataToData(CString &errorMessage)
 
 	this->m_Desc = newDesc;
 
+	Retention::ClipWriteScope writing;
+
 	if (this->ModifyDescription())
 	{
 		if (this->AddToDataTable() == FALSE)
@@ -2092,6 +2138,9 @@ Gdiplus::Bitmap *CClip::CreateGdiplusBitmap()
 
 bool CClip::SaveFromEditWnd(BOOL bUpdateDesc)
 {
+	// the old data is deleted before the new data is written
+	Retention::ClipWriteScope writing;
+
 	bool bRet = false;
 
 	try

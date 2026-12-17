@@ -1341,17 +1341,23 @@ void CCP_MainApp::SetActiveGroupId(int groupId)
 	m_activeGroupStartTime = GetTickCount();
 }
 
-int CCP_MainApp::GetActiveGroupId()
+int CCP_MainApp::PeekActiveGroupId() const
 {
-	int ret = -1;
 	DWORD maxDiff = CGetSetOptions::GetSaveToGroupTimeoutMS();
 	DWORD diff = GetTickCount() - m_activeGroupStartTime;
 
 	if(m_activeGroupId > -1 &&
 		diff < maxDiff)
 	{
-		ret = m_activeGroupId;
+		return m_activeGroupId;
 	}
+
+	return -1;
+}
+
+int CCP_MainApp::GetActiveGroupId()
+{
+	int ret = PeekActiveGroupId();
 
 	m_activeGroupId = -1;
 	m_activeGroupStartTime = 0;
