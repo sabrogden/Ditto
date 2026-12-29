@@ -890,7 +890,7 @@ BOOL CQPasteWnd::HideQPasteWindow(bool releaseFocus, BOOL clearSearchData)
 	{
 		ATL::CCritSecLock csLock(m_CritSection.m_sect);
 
-		m_bStopQuery = true;
+		m_loadItems.DiscardPrefetch();
 	}
 
 	theApp.m_bShowingQuickPaste = false;
@@ -932,19 +932,10 @@ BOOL CQPasteWnd::HideQPasteWindow(bool releaseFocus, BOOL clearSearchData)
 		{
 			{
 				ATL::CCritSecLock csLock(m_CritSection.m_sect);
-
-				m_bStopQuery = true;
-			}
-
-			//Wait for the thread to stop fill the cache so we can clear it
-			WaitForSingleObject(m_thread.m_SearchingEvent, 5000);
-
-			{
-				ATL::CCritSecLock csLock(m_CritSection.m_sect);
-
+				m_loadItems.Clear();
 				m_listItems.clear();
-				m_lstHeader.SetItemCountEx(0);
 			}
+			m_lstHeader.SetItemCountEx(0);
 		}
 	}
 
@@ -1360,11 +1351,9 @@ LRESULT CQPasteWnd::OnRefreshView(WPARAM wParam, LPARAM lParam)
 	}
 	else
 	{
-		//Wait for the thread to stop fill the cache so we can clear it
-		WaitForSingleObject(m_thread.m_SearchingEvent, 5000);
-
 		{
 			ATL::CCritSecLock csLock(m_CritSection.m_sect);
+			m_loadItems.Clear();
 			m_listItems.clear();
 		}
 
@@ -1465,11 +1454,6 @@ BOOL CQPasteWnd::FillList(CString csSQLSearch)
 	Log(StrF(_T("Start Fill List - %s"), csSQLSearch));
 
 	m_lstHeader.SetSearchText(csSQLSearch);
-
-	{
-		ATL::CCritSecLock csLock(m_CritSection.m_sect);
-		m_bStopQuery = true;
-	}
 
 	CString strFilter;
 	CString strParentFilter;
@@ -1665,20 +1649,18 @@ BOOL CQPasteWnd::FillList(CString csSQLSearch)
 		_T("Main.stickyClipOrder, Main.stickyClipGroupOrder, Main.lDate, Main.lastPasteDate FROM Main %s ")
 		_T("where %s order by %s"), IsDistinct, dataJoin, strFilter, csSort);
 
-
-	{
-		ATL::CCritSecLock csLock(m_CritSection.m_sect);
-		m_listItems.clear();
-	}
-
 	m_noSearchResults = false;
 	m_lstHeader.SetItemCount(0);
 	m_lstHeader.RefreshVisibleRows();
 
-	CPoint loadItem(-1, m_lstHeader.GetCountPerPage() + 2);
-	m_loadItems.push_back(loadItem);
-
-	m_thread.SetSearchSql(sql, countSql);
+	const int pageSize = m_lstHeader.GetCountPerPage();
+	{
+		ATL::CCritSecLock csLock(m_CritSection.m_sect);
+		m_listItems.clear();
+		m_thread.SetSearchSql(sql, countSql);
+		m_loadItems.StartSearch(pageSize);
+		ResetEvent(m_thread.m_SearchingEvent);
+	}
 	m_thread.FireLoadItems(true);
 
 	MoveControls();
@@ -5676,6 +5658,9 @@ void CQPasteWnd::GetDispInfo(NMHDR* pNMHDR, LRESULT* pResult)
 {
 	LV_DISPINFO* pDispInfo = (LV_DISPINFO*)pNMHDR;
 	LV_ITEM* pItem = &(pDispInfo)->item;
+	*pResult = 0;
+	if (pItem->iItem < 0)
+		return;
 
 	if (pItem->mask & LVIF_TEXT)
 	{
@@ -5686,7 +5671,6 @@ void CQPasteWnd::GetDispInfo(NMHDR* pNMHDR, LRESULT* pResult)
 			{
 				ATL::CCritSecLock csLock(m_CritSection.m_sect);
 
-				int c = m_lstHeader.GetItemCount();
 				if ((int)m_listItems.size() > pItem->iItem &&
 					m_listItems[pItem->iItem].m_lID > 0)
 				{
@@ -5745,28 +5729,9 @@ void CQPasteWnd::GetDispInfo(NMHDR* pNMHDR, LRESULT* pResult)
 
 					//						Log(StrF(_T("DrawItem index %d - "), pItem->iItem));//, pItem->pszText));
 				}
-				else
+				else if (m_loadItems.QueueRow(pItem->iItem, m_lstHeader.GetTopIndex(),
+					m_lstHeader.GetCountPerPage(), m_lstHeader.GetItemCount()))
 				{
-
-					bool addToLoadItems = true;
-
-					for (std::list<CPoint>::iterator it = m_loadItems.begin(); it != m_loadItems.end(); it++)
-					{
-						if (pItem->iItem >= it->x && pItem->iItem <= it->y)
-						{
-							addToLoadItems = false;
-							break;
-						}
-					}
-
-					if (addToLoadItems)
-					{
-						CPoint loadItem(pItem->iItem, (m_lstHeader.GetTopIndex() + (m_lstHeader.GetCountPerPage() * 2)));
-
-						//Log(StrF(_T("DrawItem index %d, add: %d"), loadItem.x, loadItem.y));
-						m_loadItems.push_back(loadItem);
-					}
-
 					m_thread.FireLoadItems(false);
 				}
 			}
@@ -6412,6 +6377,9 @@ void CQPasteWnd::OnUpdateMenuNewclip(CCmdUI* pCmdUI)
 
 LRESULT CQPasteWnd::OnSetListCount(WPARAM wParam, LPARAM lParam)
 {
+	if (!m_loadItems.IsCurrent((unsigned)lParam))
+		return FALSE;
+
 	m_noSearchResults = false;
 
 	int x = m_lstHeader.GetScrollPos(SB_HORZ);
@@ -6455,21 +6423,33 @@ LRESULT CQPasteWnd::OnRefeshRow(WPARAM wParam, LPARAM lParam)
 	int clipId = (int)wParam;
 	int listPos = (int)lParam;
 
-	int topIndex = m_lstHeader.GetTopIndex();
-	int lastIndex = topIndex + m_lstHeader.GetCountPerPage();
+	const int topIndex = m_lstHeader.GetTopIndex();
+	const int lastIndex = (std::min)(m_lstHeader.GetItemCount() - 1, topIndex + m_lstHeader.GetCountPerPage());
 
-	if (listPos >= topIndex && listPos <= lastIndex)
+	if (clipId == -1 || clipId == -2)
+	{
+		if (!m_loadItems.IsCurrent((unsigned)lParam))
+			return FALSE;
+
+		// One notification per batch, even when an accessibility client reads
+		// thousands of rows. Only visible rows can have a pending tooltip.
+		if (topIndex <= lastIndex)
+			m_lstHeader.RedrawItems(topIndex, lastIndex);
+		for (int row = topIndex; row <= lastIndex; ++row)
+		{
+			if (m_lstHeader.PostEventLoadedCheckDescription(row))
+				break;
+		}
+		if (clipId == -2)
+		{
+			m_lstHeader.Invalidate();
+			m_lstHeader.RedrawWindow();
+		}
+	}
+	else if (listPos >= topIndex && listPos <= lastIndex)
 	{
 		m_lstHeader.RefreshRow(listPos);
 		m_lstHeader.PostEventLoadedCheckDescription(listPos);
-	}
-
-	if (clipId == -2)
-	{
-		m_lstHeader.Invalidate();
-		m_lstHeader.RedrawWindow();
-
-		//Log(_T("End of first load, showing listbox and loading actual count, then accelerators"));
 	}
 
 	return true;
@@ -6628,12 +6608,17 @@ LRESULT CQPasteWnd::OnSelectAll(WPARAM wParam, LPARAM lParam)
 	BOOL ret = FALSE;
 	ATL::CCritSecLock csLock(m_CritSection.m_sect);
 
-	if ((int)m_listItems.size() < m_lstHeader.GetItemCount())
+	const int itemCount = m_lstHeader.GetItemCount();
+	if (itemCount <= 0)
+		return FALSE;
+
+	// Jumping to the last page can leave unloaded holes in a full-size cache.
+	if ((int)m_listItems.size() < itemCount ||
+		std::any_of(m_listItems.begin(), m_listItems.end(), [](const CMainTable& item) { return item.m_lID == -1; }))
 	{
 		Log(_T("All items selected loading all items from the db"));
 
-		CPoint loadItem(0, m_lstHeader.GetItemCount());
-		m_loadItems.push_back(loadItem);
+		m_loadItems.QueueAll(itemCount);
 
 		m_thread.FireLoadItems(false);
 

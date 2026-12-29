@@ -37,9 +37,6 @@ void CQPasteWndThread::OnEvent(int eventId, void *param)
 
     switch((eCQPasteWndThreadEvents)eventId)
     {
-        case DO_SET_LIST_COUNT:
-            OnSetListCount(param);
-            break;
         case LOAD_ACCELERATORS:
             OnLoadAccelerators(param);
             break;
@@ -58,190 +55,106 @@ void CQPasteWndThread::OnEvent(int eventId, void *param)
 	Log(StrF(_T("End of OnEvent, eventId: %s, Time: %d(ms)"), EnumName((eCQPasteWndThreadEvents)eventId), length));
 }
 
-void CQPasteWndThread::OnSetListCount(void *param)
+void CQPasteWndThread::OnSetListCount(void *param, unsigned generation)
 {
-    CQPasteWnd *pasteWnd = (CQPasteWnd*)param;
+	CQPasteWnd *pasteWnd = (CQPasteWnd*)param;
 
-    static CEvent UpdateTimeEvent(TRUE, TRUE, _T("Ditto_Update_Clip_Time"), NULL);
-    //If we pasted then wait for the time on the pasted event to be updated before we query the db
-    DWORD dRet = WaitForSingleObject(UpdateTimeEvent, 2000);
+	static CEvent UpdateTimeEvent(TRUE, TRUE, _T("Ditto_Update_Clip_Time"), NULL);
+	// Wait for a pending update of the last paste time before counting.
+	WaitForSingleObject(UpdateTimeEvent, 2000);
 
-    ResetEvent(m_SearchingEvent);
-    long lTick = GetTickCount();
+	CString countSQL;
+	{
+		ATL::CCritSecLock csLock(pasteWnd->m_CritSection.m_sect);
+		if (!pasteWnd->m_loadItems.IsCurrent(generation))
+			return;
+		countSQL = m_countSql;
+	}
 
-	CString countSQL = m_countSql;
-
-    long lRecordCount = 0;
-
-    try
-    {
-        lRecordCount = theApp.m_db.execScalar(countSQL);
-        ::PostMessage(pasteWnd->m_hWnd, NM_SET_LIST_COUNT, lRecordCount, 0);
-    }
-    CATCH_SQLITE_EXCEPTION 
-
-    SetEvent(m_SearchingEvent);
-
-    Log(StrF(_T("Set list count = %d, time = %d"), lRecordCount, GetTickCount() - lTick));
+	try
+	{
+		long count = theApp.m_db.execScalar(countSQL);
+		::PostMessage(pasteWnd->m_hWnd, NM_SET_LIST_COUNT, count, generation);
+	}
+	CATCH_SQLITE_EXCEPTION
 }
 
 void CQPasteWndThread::OnLoadItems(void *param)
 {
-    CQPasteWnd *pasteWnd = (CQPasteWnd*)param;
+	CQPasteWnd *pasteWnd = (CQPasteWnd*)param;
+	ResetEvent(m_SearchingEvent);
 
-    ResetEvent(m_SearchingEvent);
-
-	while(true)
+	while (true)
 	{
-		long startTick = GetTickCount();
-	    int loadItemsIndex = 0;
-	    int loadItemsCount = 0;
-	    int loadCount = 0;
-		CString localSql = m_sql;
-	    bool clearFirstLoadItem = false;
-		bool firstLoad = false;
-		int listSize = 0;
+		QuickPasteLoadQueue::Request request;
+		CString localSql;
+		{
+			ATL::CCritSecLock csLock(pasteWnd->m_CritSection.m_sect);
+			if (!pasteWnd->m_loadItems.Next(request))
+			{
+				SetEvent(m_SearchingEvent);
+				return;
+			}
+			localSql = m_sql;
+		}
+
+		const DWORD startTick = GetTickCount();
+		int loaded = 0;
+		try
+		{
+			Log(StrF(_T("Load Items start = %d, count = %d"), request.offset, request.count));
+			CString limit;
+			limit.Format(_T(" LIMIT %d OFFSET %d"), request.count, request.offset);
+			localSql += limit;
+
+			CppSQLite3Query q = theApp.m_db.execQuery(localSql);
+			CMainTable table;
+			while (!q.eof())
+			{
+				CQPasteWnd::FillMainTable(table, q);
+				{
+					ATL::CCritSecLock csLock(pasteWnd->m_CritSection.m_sect);
+					// FillList can replace the entire search while SQLite is reading.
+					if (!pasteWnd->m_loadItems.IsCurrent(request.generation))
+						break;
+
+					const size_t pos = request.offset + loaded;
+					if (pos >= pasteWnd->m_listItems.size())
+						pasteWnd->m_listItems.resize(pos + 1);
+					pasteWnd->m_listItems[pos] = table;
+				}
+				++loaded;
+				q.nextRow();
+			}
+		}
+		catch (CppSQLite3Exception& e)
+		{
+			{
+				ATL::CCritSecLock csLock(pasteWnd->m_CritSection.m_sect);
+				pasteWnd->m_loadItems.Finish(request);
+			}
+			Log(StrF(_T("OnLoadItems - SQLITE Exception %d - %s"), e.errorCode(), e.errorMessage()));
+			continue;
+		}
 
 		{
 			ATL::CCritSecLock csLock(pasteWnd->m_CritSection.m_sect);
-
-		    if(pasteWnd->m_loadItems.size() > 0)
-		    {
-				firstLoad = (pasteWnd->m_loadItems.begin()->x == -1);
-		        loadItemsIndex = max(pasteWnd->m_loadItems.begin()->x, 0);
-		        loadItemsCount = pasteWnd->m_loadItems.begin()->y - pasteWnd->m_loadItems.begin()->x;
-		        pasteWnd->m_bStopQuery = false;
-				listSize = pasteWnd->m_listItems.size();
-		        clearFirstLoadItem = true;
-		    }
+			if (!pasteWnd->m_loadItems.Finish(request))
+				continue;
 		}
 
-	    if(clearFirstLoadItem)
-	    {
-			try
-			{
-				Log(StrF(_T("Load Items start = %d, count = %d, list size: %d"), loadItemsIndex, loadItemsCount, listSize));
+		const bool firstPage = request.kind == QuickPasteLoadQueue::Kind::FirstPage;
+		if (firstPage || loaded > 0)
+			::PostMessage(pasteWnd->m_hWnd, NM_REFRESH_ROW, firstPage ? -2 : -1, request.generation);
 
-				int pos = loadItemsIndex;
-				CString limit;
-				limit.Format(_T(" LIMIT %d OFFSET %d"), loadItemsCount, loadItemsIndex);
-				localSql += limit;
-
-				CMainTable table;
-
-				CppSQLite3Query q = theApp.m_db.execQuery(localSql);
-				while(!q.eof())
-				{
-					CQPasteWnd::FillMainTable(table, q);
-
-					int updateIndex = -1;
-
-					{
-						ATL::CCritSecLock csLock(pasteWnd->m_CritSection.m_sect);
-
-						if (pos < pasteWnd->m_listItems.size())
-						{
-							pasteWnd->m_listItems[pos] = table;
-
-							updateIndex = pos;
-
-							//Log(StrF(_T("updating list pos = %d, id: %d, size: %d"), pos, table.m_lID, pasteWnd->m_listItems.size() - 1));
-						}
-						else if (pos == pasteWnd->m_listItems.size())
-						{
-							pasteWnd->m_listItems.push_back(table);
-							updateIndex = (int)pasteWnd->m_listItems.size() - 1;
-							//Log(StrF(_T("adding (same size) list pos = %d, id: %d, size: %d"), pasteWnd->m_listItems.size()-1, table.m_lID, pasteWnd->m_listItems.size() - 1));
-						}
-						else if (pos > pasteWnd->m_listItems.size())
-						{
-							for (int toAdd = (int)pasteWnd->m_listItems.size()-1; toAdd < pos - 1; toAdd++)
-							{
-								CMainTable empty;
-								empty.m_lID = -1;
-								pasteWnd->m_listItems.push_back(empty);
-
-								//Log(StrF(_T("adding dummy row size: %d"), pasteWnd->m_listItems.size()-1));
-							}
-
-							pasteWnd->m_listItems.push_back(table);
-
-							updateIndex = (int)pasteWnd->m_listItems.size() - 1;
-
-							//Log(StrF(_T("adding list pos = %d, id: %d, size: %d"), pasteWnd->m_listItems.size()-1, table.m_lID, pasteWnd->m_listItems.size() - 1));
-						}
-					}
-
-					if(pasteWnd->m_bStopQuery)
-					{
-						Log(StrF(_T("StopQuery called exiting filling cache count = %d"), loadItemsIndex));
-						break;
-					}
-
-					q.nextRow();
-
-					if(firstLoad == false)
-					{
-						/*if (updateIndex != loadItemsIndex)
-						{
-							Log(StrF(_T("index difference old: %d, new: %d"), loadItemsIndex, updateIndex));
-						}*/
-
-	            		::PostMessage(pasteWnd->m_hWnd, NM_REFRESH_ROW, table.m_lID, updateIndex);
-					}
-
-					loadItemsIndex++;
-					loadCount++;
-					pos++;
-				}
-
-				DWORD loadCount = GetTickCount() - startTick;
-				DWORD countCountStart = GetTickCount();
-				DWORD countCount = 0;
-				DWORD acceleratorCount = 0;
-
-				if(firstLoad)
-				{
-					::PostMessage(pasteWnd->m_hWnd, NM_REFRESH_ROW, -2, 0);
-					//allow the next thread message to process, this should be the message to set the list count
-
-					OnSetListCount(param);
-					
-					countCount = GetTickCount() - countCountStart;
-					DWORD acceleratorCountStart = GetTickCount();
-					 
-					OnLoadAccelerators(param);
-
-					acceleratorCount = GetTickCount() - acceleratorCountStart;
-				}
-				else
-				{
-					::PostMessage(pasteWnd->m_hWnd, NM_REFRESH_ROW, -1, 0);
-				}
-
-				if(clearFirstLoadItem)
-				{
-					ATL::CCritSecLock csLock(pasteWnd->m_CritSection.m_sect);
-
-					pasteWnd->m_loadItems.erase(pasteWnd->m_loadItems.begin());
-				}
-
-				Log(StrF(_T("Load items End count = %d, Total Time = %d, LoadItems: %d, Count: %d, Accel: %d"), loadCount, GetTickCount() - startTick, loadCount, countCount, acceleratorCount));
-			}
-			catch (CppSQLite3Exception& e)	\
-			{								\
-				Log(StrF(_T("ONLoadItems - SQLITE Exception %d - %s"), e.errorCode(), e.errorMessage()));	\
-				ASSERT(FALSE);				\
-				break;
-			}	
-		}
-		else
+		if (firstPage)
 		{
-			break;
+			OnSetListCount(param, request.generation);
+			OnLoadAccelerators(param);
 		}
-	}
 
-    SetEvent(m_SearchingEvent);
+		Log(StrF(_T("Load items End count = %d, Total Time = %d"), loaded, GetTickCount() - startTick));
+	}
 }
 
 void ReduceMapItems(CF_DibTypeMap &mapItem, CCriticalSection &critSection, CString mapName)
@@ -450,8 +363,6 @@ CString CQPasteWndThread::EnumName(eCQPasteWndThreadEvents e)
 {
 	switch(e)
 	{
-	case DO_SET_LIST_COUNT:
-		return _T("Load List Count");
 	case LOAD_ACCELERATORS:
 		return _T("Load Accelerators");
 	case UNLOAD_ACCELERATORS:
