@@ -811,6 +811,9 @@
     <ClInclude Include="src\QPasteWndThread.h">
       <Filter>src</Filter>
     </ClInclude>
+    <ClInclude Include="src\QuickPasteLoadQueue.h">
+      <Filter>src</Filter>
+    </ClInclude>
     <ClInclude Include="src\QRCodeViewer.h">
       <Filter>src</Filter>
     </ClInclude>

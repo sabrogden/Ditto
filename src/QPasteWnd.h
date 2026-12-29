@@ -13,6 +13,7 @@
 #include <afxmt.h>
 #include "ClipFormatQListCtrl.h"
 #include "QPasteWndThread.h"
+#include "QuickPasteLoadQueue.h"
 #include "editwithbutton.h"
 #include "GdipButton.h"
 #include "SpecialPasteOptions.h"
@@ -147,7 +148,6 @@ public:
 	CGroupStatic m_noSearchResultsStatic;
 
     long m_lRecordCount;
-    bool m_bStopQuery;
     bool m_bHandleSearchTextChange;
     bool m_bModifersMoveActive;
 
@@ -155,7 +155,7 @@ public:
 	CQPasteWndThread m_extraDataThread;
 	std::vector<CMainTable> m_listItems;
 
-	std::list<CPoint> m_loadItems;
+	QuickPasteLoadQueue m_loadItems;
     std::list<CClipFormatQListCtrl> m_ExtraDataLoadItems;
     CF_DibTypeMap m_cf_dibCache;
 	CF_NoDibTypeMap m_cf_NO_dibCache;

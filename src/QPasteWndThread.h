@@ -10,7 +10,6 @@ public:
 
     enum eCQPasteWndThreadEvents
     {
-		DO_SET_LIST_COUNT, 
 		LOAD_ACCELERATORS, 
 		UNLOAD_ACCELERATORS, 
 		LOAD_ITEMS, 
@@ -20,10 +19,6 @@ public:
 
     };
 
-    void FireSetListCount()
-    {
-        FireEvent(DO_SET_LIST_COUNT);
-    }
     void FireLoadItems(bool firstLoad)
     {
         FireEvent(LOAD_ITEMS);
@@ -51,7 +46,7 @@ protected:
     virtual void OnEvent(int eventId, void *param);
     virtual void OnTimeOut(void *param);
 
-    void OnSetListCount(void *param);
+    void OnSetListCount(void *param, unsigned generation);
     void OnLoadItems(void *param);
     void OnLoadExtraData(void *param);
 	//void ReduceMapItems(CF_DibTypeMap mapItem, CCriticalSection &critSection, CString mapName);

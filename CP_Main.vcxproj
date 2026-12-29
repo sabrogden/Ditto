@@ -903,6 +903,7 @@
     <ClInclude Include="src\QListCtrl.h" />
     <ClInclude Include="src\QPasteWnd.h" />
     <ClInclude Include="src\QPasteWndThread.h" />
+    <ClInclude Include="src\QuickPasteLoadQueue.h" />
     <ClInclude Include="src\QRCodeViewer.h" />
     <ClInclude Include="src\QRCode\bitstream.h" />
     <ClInclude Include="src\QRCode\config.h" />
