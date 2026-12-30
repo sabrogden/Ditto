@@ -1251,6 +1251,14 @@ LRESULT CQPasteWnd::OnReloadClipInUI(WPARAM wParam, LPARAM lParam)
 	int clipId = (int)wParam;
 	int updateFlags = (int)lParam;
 
+	// Storage cleanup leaves the description, list order and selection unchanged.
+	if (updateFlags == UPDATE_CLIP_FORMATS)
+	{
+		RemoveFromImageRtfCache(-1, clipId);
+		m_lstHeader.Invalidate(FALSE);
+		return TRUE;
+	}
+
 	if (CGetSetOptions::m_maintainSearchView &&
 		m_strSearch != _T("") &&
 		updateFlags & UPDATE_AFTER_PASTE_SELECT_CLIP)
@@ -6446,6 +6454,7 @@ LRESULT CQPasteWnd::OnSetListCount(WPARAM wParam, LPARAM lParam)
 
 LRESULT CQPasteWnd::OnItemDeleted(WPARAM wParam, LPARAM lParam)
 {
+	RemoveFromImageRtfCache(-1, (int)wParam);
 	m_lstHeader.OnItemDeleted((int)wParam);
 	return TRUE;
 }

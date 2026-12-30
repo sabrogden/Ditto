@@ -145,6 +145,8 @@ public:
 
 	static void SetMaxEntries(long lVal);
 	static long GetMaxEntries();
+	static long GetImageCleanupBudgetMiB();
+	static void SetImageCleanupBudgetMiB(long value);
 
 	static void SetExpiredEntries(long lVal);
 	static long GetExpiredEntries();

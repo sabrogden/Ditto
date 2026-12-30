@@ -29,6 +29,10 @@ Ditto is an extension to the standard windows clipboard. It saves each item plac
 - No cloud
 - No telemetry
 
+## History storage
+
+[Limit clip data by cleaning up large images](docs/ImageBudget.md)
+
 ## Windows Code-Signing Policy
 Free code signing on Windows binaries provided by SignPath.io, certificate by SignPath Foundation.
 <br>

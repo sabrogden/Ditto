@@ -825,6 +825,7 @@
     <ClInclude Include="src\CreateQRCodeImage.h" />
     <ClInclude Include="src\CustomFriendsHelper.h" />
     <ClInclude Include="src\DatabaseUtilities.h" />
+    <ClInclude Include="src\ImageBudget.h" />
     <ClInclude Include="src\DeleteClipData.h" />
     <ClInclude Include="src\DialogResizer.h" />
     <ClInclude Include="src\DIBAPI.H" />

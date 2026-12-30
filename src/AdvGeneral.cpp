@@ -163,6 +163,7 @@ END_MESSAGE_MAP()
 #define SETTING_HIDE_TASKBAR_ICON_ON_CLOSE 109
 #define SETTING_USE_MODERN_SCROLLBAR 110
 #define SETTING_ENFORCE_CLIPBOARD_IGNORE_FORMATS 111
+#define SETTING_IMAGE_CLEANUP_BUDGET 112
 
 BOOL CAdvGeneral::OnInitDialog()
 {
@@ -258,6 +259,12 @@ BOOL CAdvGeneral::OnInitDialog()
 	pGroupTest->AddSubItem(pImageEditorProp);
 
 	pGroupTest->AddSubItem( new CMFCPropertyGridProperty(_T("Maximum clip size in bytes (0 for no limit)"), CGetSetOptions::m_lMaxClipSizeInBytes, _T(""), SETTING_MAX_CLIP_SIZE));
+	pGroupTest->AddSubItem(new CMFCPropertyGridProperty(
+		_T("Delete largest images when clip data exceeds (MiB, 0 = off)"),
+		CGetSetOptions::GetImageCleanupBudgetMiB(),
+		_T("During idle cleanup, remove image formats first from the clips with the most image data. ")
+		_T("Image-only clips and their descriptions are deleted. Other clipboard formats stay. The database file may be larger."),
+		SETTING_IMAGE_CLEANUP_BUDGET));
 		
 	AddTrueFalse(pGroupTest, _T("Maintain search view"), CGetSetOptions::GetMaintainSearchView(), SETTING_MAINTAIN_SEARCH_VIEW);
 
@@ -464,6 +471,22 @@ void CAdvGeneral::OnBnClickedOk()
 				if (pNewValue->lVal != pOrigValue->lVal)
 				{
 					CGetSetOptions::SetMaxClipSizeInBytes(pNewValue->lVal);
+				}
+				break;
+			case SETTING_IMAGE_CLEANUP_BUDGET:
+				if (pNewValue->lVal != pOrigValue->lVal)
+				{
+					const long budget = pNewValue->lVal;
+					if (budget > 0 && (pOrigValue->lVal == 0 || budget < pOrigValue->lVal))
+					{
+						const CString warning = theApp.m_Language.GetString("ImageCleanupBudgetWarning",
+							_T("This limit applies to any database you open. Ditto will permanently remove the largest eligible images ")
+							_T("during idle cleanup. Image-only clips and their descriptions will be deleted. ")
+							_T("Other clipboard formats will be kept. Enable this limit?"));
+						if (MessageBox(warning, _T("Ditto"), MB_YESNO | MB_ICONWARNING | MB_DEFBUTTON2) != IDYES)
+							break;
+					}
+					CGetSetOptions::SetImageCleanupBudgetMiB(budget);
 				}
 				break;
 			case SETTING_CLIP_SEPARATOR:
