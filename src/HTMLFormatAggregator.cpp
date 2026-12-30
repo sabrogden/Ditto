@@ -114,7 +114,8 @@ bool CHTMFormatStruct::GetData(LPCSTR HTML)
 
 	if(m_lStartFragment >= 0 && m_lEndFragment >= 0 && m_lStartFragment < m_lEndFragment)
 	{
-		m_csFragment = Tokenizer.m_cs.Mid(m_lStartFragment, m_lEndFragment-m_lStartFragment);
+		//the offsets count the bytes of the utf-8 text, don't use the converted text of the tokenizer
+		m_csFragment = CStringA(HTML).Mid(m_lStartFragment, m_lEndFragment-m_lStartFragment);
 		m_csFragment = m_csFragment.Trim();
 	}
 
