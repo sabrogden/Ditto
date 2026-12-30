@@ -204,6 +204,7 @@ public:
     static const TCHAR* SQLiteVersion() { return _T(SQLITE_VERSION); }
 
     bool IsDatabaseOpen() { return mpDB != NULL; }
+    sqlite3* handle() const { return mpDB; }
 
     bool DBEncrypted();
 

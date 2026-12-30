@@ -5,7 +5,9 @@
 #include "stdafx.h"
 #include "CP_Main.h"
 #include "DatabaseUtilities.h"
+#include "ImageBudget.h"
 #include "ProcessPaste.h"
+#include <algorithm>
 #include <io.h>
 #include "Path.h"
 #include "zlib.h"
@@ -841,6 +843,40 @@ BOOL RepairDatabase()
 	return TRUE;
 }
 
+static void ApplyImageBudget(CppSQLite3DB& db)
+{
+	const long budgetMiB = CGetSetOptions::GetImageCleanupBudgetMiB();
+	if (budgetMiB <= 0 || IdleSeconds() <= CGetSetOptions::GetIdleSecondsBeforeDelete())
+		return;
+
+	const DWORD batch = (std::min)(CGetSetOptions::GetMainDeletesDeleteCount(), 100UL);
+	std::vector<ImageBudget::Change> changes;
+	const int rc = ImageBudget::Trim(db.handle(), budgetMiB * 1024LL * 1024,
+		static_cast<int>(batch), CClip::m_lastAddedID, changes);
+	if (rc != SQLITE_OK)
+	{
+		Log(StrF(_T("Image budget cleanup deferred, SQLite error %d"), rc));
+		return;
+	}
+
+	// Notify only after commit, when the UI connection can see the new formats.
+	bool refreshList = false;
+	for (const auto& change : changes)
+	{
+		if (change.removed)
+		{
+			theApp.OnDeleteID(change.clipId);
+			refreshList = true;
+		}
+		else
+		{
+			theApp.RefreshClipInUI(change.clipId, UPDATE_CLIP_FORMATS);
+		}
+	}
+	if (refreshList)
+		theApp.RefreshView();
+}
+
 BOOL RemoveOldEntries(bool checkIdleTime)
 {
 	Log(StrF(_T("Beginning of RemoveOldEntries MaxEntries: %d - Keep days: %d"), CGetSetOptions::GetMaxEntries(), CGetSetOptions::GetExpiredEntries()));
@@ -920,6 +956,11 @@ BOOL RemoveOldEntries(bool checkIdleTime)
 				}
 			}
 		}
+
+		// Manual Compact and Repair also calls this function to drain MainDeletes.
+		// Only the scheduled idle pass may apply the opt-in image policy.
+		if (checkIdleTime)
+			ApplyImageBudget(db);
 
 		int toDeleteCount = db.execScalar(_T("SELECT COUNT(clipID) FROM MainDeletes"));
 

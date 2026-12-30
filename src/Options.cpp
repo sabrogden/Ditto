@@ -378,6 +378,7 @@ void CGetSetOptions::ConverSettingsToIni()
 	SetCheckForMaxEntries(GetCheckForMaxEntries());
 	SetCheckForExpiredEntries(GetCheckForExpiredEntries());
 	SetMaxEntries(GetMaxEntries());
+	SetImageCleanupBudgetMiB(GetImageCleanupBudgetMiB());
 	SetExpiredEntries(GetExpiredEntries());
 	SetTripCopyCount(GetTripCopyCount());
 	SetTripPasteCount(GetTripPasteCount());
@@ -1064,6 +1065,17 @@ void CGetSetOptions::SetCheckForExpiredEntries(BOOL bVal)
 BOOL CGetSetOptions::GetCheckForExpiredEntries()
 {
 	return GetProfileLong("CheckForExpiredEntries", FALSE);
+}
+
+long CGetSetOptions::GetImageCleanupBudgetMiB()
+{
+	const long value = GetProfileLong(_T("ImageCleanupBudgetMiB"), 0);
+	return value > 0 ? value : 0;
+}
+
+void CGetSetOptions::SetImageCleanupBudgetMiB(long value)
+{
+	SetProfileLong(_T("ImageCleanupBudgetMiB"), value > 0 ? value : 0);
 }
 
 void CGetSetOptions::SetMaxEntries(long lVal)
