@@ -620,6 +620,10 @@ public:
 	static BOOL GetCleanRTFBeforeDrawing();
 	static void SetCleanRTFBeforeDrawing(BOOL val);
 
+	static CString GetRetentionRulesXml();
+	static BOOL SetRetentionRulesXml(CString val);
+	static long GetRetentionMaxDeletesPerRun();
+
 	static BOOL GetDisableExpireClipsConfig();
 	static void SetDisableExpireClipsConfig(BOOL val);
 

@@ -2,6 +2,7 @@
 #include "MainFrmThread.h"
 #include "DatabaseUtilities.h"
 #include "Options.h"
+#include "Retention.h"
 #include "Misc.h"
 #include "cp_main.h"
 
@@ -106,6 +107,16 @@ void CMainFrmThread::OnRemoveTempFiles()
 	DeleteDittoTempFiles(TRUE);
 }
 
+//count and size limits are applied right after new clips were saved
+static void ScheduleRetentionCleanup()
+{
+	Retention::RuleSet rules;
+	if (RetentionManager::GetRules(rules) && rules.NeedsCleanupAfterCopy())
+	{
+		::PostMessage(theApp.m_MainhWnd, WM_RETENTION_CLIP_SAVED, 0, 0);
+	}
+}
+
 void CMainFrmThread::OnSaveClips()
 {
 	CClipList *pLocalClips = new CClipList();
@@ -139,6 +150,8 @@ void CMainFrmThread::OnSaveClips()
 
 	if(count > 0)
 	{
+		ScheduleRetentionCleanup();
+
 		int Id = pLocalClips->GetTail()->m_id;
 
 		Log(StrF(_T("SaveCopyclips After AddToDb, Id: %d Before OnCopyCopyCompleted"), Id));
@@ -196,11 +209,55 @@ void CMainFrmThread::OnSaveRemoteClips()
 		m_saveRemoteClips.RemoveAll();
 	}
 
+	//received clips that a "Don't store" rule applies to are not saved. If the sender asked for the clip
+	//to be put on the clipboard that still happens, straight from memory
+	POSITION remotePos = pLocalClips->GetHeadPosition();
+	while (remotePos)
+	{
+		POSITION current = remotePos;
+		CClip* pRemote = pLocalClips->GetNext(remotePos);
+		pRemote->m_originKnown = true;
+		pRemote->m_fromNetwork = true;
+		if (RetentionManager::ShouldStore(*pRemote))
+		{
+			continue;
+		}
+
+		pLocalClips->RemoveAt(current);
+
+		bool isLast = remotePos == NULL;
+		if (isLast && (pRemote->m_param1 & REMOTE_CLIP_ADD_TO_CLIPBOARD))
+		{
+			LogSendRecieveInfo("---------OnSaveRemoteClips - clip is not stored, only putting it on the clipboard");
+
+			//there is no row in the database for this clip
+			pRemote->m_id = -1;
+
+			//main window will clear this memory
+			PostMessage(theApp.m_MainhWnd, WM_LOAD_ClIP_ON_CLIPBOARD, (WPARAM)pRemote, 0);
+		}
+		else
+		{
+			delete pRemote;
+		}
+	}
+
+	if (pLocalClips->IsEmpty())
+	{
+		delete pLocalClips;
+		return;
+	}
+
 	LogSendRecieveInfo("---------OnSaveRemoteClips - Before AddToDB");
 
 	int count = pLocalClips->AddToDB(true);
 
 	LogSendRecieveInfo("---------OnSaveRemoteClips - After AddToDB");
+
+	if (count > 0)
+	{
+		ScheduleRetentionCleanup();
+	}
 
 	//are we supposed to add this clip to the clipboard
 	CClip *pLastClip = pLocalClips->GetTail();

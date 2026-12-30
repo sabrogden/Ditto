@@ -12,6 +12,10 @@ class COleClipSource : public COleDataSource
 
 public:
 	CClipIDs	m_ClipIDs;
+	// for a received clip with files: what is needed to request the files when it is pasted. The clip
+	// may not have been saved at all, or the retention rules may have deleted it by then
+	CClipFormats m_remoteFileFormats;
+	void KeepRemoteFileFormats(CClipFormats& formats);
 	bool		m_bLoadedFormats;
 	CSpecialPasteOptions m_pasteOptions;
 

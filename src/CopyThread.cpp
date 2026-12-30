@@ -4,6 +4,7 @@
 #include "stdafx.h"
 #include "cp_main.h"
 #include "CopyThread.h"
+#include "Retention.h"
 
 #ifdef _DEBUG
 #define new DEBUG_NEW
@@ -70,6 +71,13 @@ void CCopyThread::OnClipboardChange(CString activeWindow, CString activeWindowTi
 	CClip* pClip = new CClip;
 	pClip->m_copyReason = theApp.GetCopyReason();
 
+	// retention rules don't apply to copies for a copy buffer or directly into a group
+	bool applyRetentionRules = !theApp.m_CopyBuffer.Active() && groupId <= -1;
+	if (applyRetentionRules)
+	{
+		pClip->m_earlyDropSize = RetentionManager::EarlyDropSize();
+	}
+
 	COleDataObjectEx oleData;
 	CClipTypes* pSupportedTypes = m_LocalConfig.m_pSupportedTypes;
 
@@ -117,6 +125,14 @@ void CCopyThread::OnClipboardChange(CString activeWindow, CString activeWindowTi
 		groupId > -1)
 	{
 		pClip->m_parentId = groupId;
+	}
+
+	pClip->m_sourceApp = activeWindow;
+	pClip->m_originKnown = true;
+	if (applyRetentionRules && !RetentionManager::ShouldStore(*pClip))
+	{
+		delete pClip;
+		return;
 	}
 	
 	if(m_LocalConfig.m_bAsyncCopy)

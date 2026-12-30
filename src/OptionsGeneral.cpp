@@ -4,6 +4,7 @@
 #include "stdafx.h"
 #include "CP_Main.h"
 #include "OptionsGeneral.h"
+#include "RetentionRulesDlg.h"
 #include <io.h>
 #include <Mmsystem.h> //play sound
 #include "Path.h"
@@ -50,13 +51,9 @@ void COptionsGeneral::DoDataExchange(CDataExchange* pDX)
 	//	DDX_Control(pDX, IDC_EDIT_SAVE_DELAY, m_SaveDelay);
 	DDX_Control(pDX, IDC_COMBO_LANGUAGE, m_cbLanguage);
 	DDX_Control(pDX, IDC_PATH, m_ePath);
-	DDX_Control(pDX, IDC_EXPIRE_AFTER, m_eExpireAfter);
-	DDX_Control(pDX, IDC_MAX_SAVED_COPIES, m_eMaxSavedCopies);
-	DDX_Control(pDX, IDC_EXPIRE, m_btExpire);
 	DDX_Control(pDX, IDC_START_ON_STARTUP, m_btRunOnStartup);
 	DDX_Control(pDX, IDC_EDIT_APP_COPY_INCLUDE, m_copyAppInclude);
 	DDX_Control(pDX, IDC_EDIT_APP_COPY_EXCLUDE, m_copyAppExclude);
-	DDX_Control(pDX, IDC_MAXIMUM, m_btMaximumCheck);
 	//}}AFX_DATA_MAP
 	DDX_Control(pDX, IDC_COMBO_THEME, m_cbTheme);
 	DDX_Control(pDX, IDC_BUTTON_FONT, m_btFont);
@@ -79,8 +76,7 @@ BEGIN_MESSAGE_MAP(COptionsGeneral, CPropertyPage)
 	ON_BN_CLICKED(IDC_BUTTON_DEFAULT_FAULT, &COptionsGeneral::OnBnClickedButtonDefaultFault)
 	ON_BN_CLICKED(IDC_BUTTON_FONT, &COptionsGeneral::OnBnClickedButtonFont)
 	ON_EN_CHANGE(IDC_PATH, &COptionsGeneral::OnEnChangePath)
-	ON_BN_CLICKED(IDC_MAXIMUM, &COptionsGeneral::OnClickedMaximumEntries)
-	ON_BN_CLICKED(IDC_EXPIRE, &COptionsGeneral::OnClickedExpireEntries)
+	ON_BN_CLICKED(IDC_BUTTON_RETENTION_RULES, &COptionsGeneral::OnClickedRetentionRules)
 END_MESSAGE_MAP()
 
 /////////////////////////////////////////////////////////////////////////////
@@ -109,26 +105,7 @@ BOOL COptionsGeneral::OnInitDialog()
 	}
 #endif
 
-	m_btMaximumCheck.SetCheck(CGetSetOptions::GetCheckForMaxEntries());
-	if (CGetSetOptions::GetCheckForMaxEntries() == FALSE)
-	{
-		m_eMaxSavedCopies.EnableWindow(FALSE);		
-	}
-	m_btExpire.SetCheck(CGetSetOptions::GetCheckForExpiredEntries());
-	if (CGetSetOptions::GetCheckForExpiredEntries() == FALSE)
-	{
-		m_eExpireAfter.EnableWindow(FALSE);
-	}
-	m_eExpireAfter.SetNumber(CGetSetOptions::GetExpiredEntries());
-	m_eMaxSavedCopies.SetNumber(CGetSetOptions::GetMaxEntries());
-
-	if(CGetSetOptions::GetDisableExpireClipsConfig())
-	{
-		m_btMaximumCheck.EnableWindow(FALSE);
-		m_btExpire.EnableWindow(FALSE);
-		m_eExpireAfter.EnableWindow(FALSE);
-		m_eMaxSavedCopies.EnableWindow(FALSE);
-	}
+	UpdateRetentionSummary();
 
 	m_copyAppInclude.SetWindowText(CGetSetOptions::GetCopyAppInclude());
 	m_copyAppExclude.SetWindowText(CGetSetOptions::GetCopyAppExclude());
@@ -227,11 +204,6 @@ BOOL COptionsGeneral::OnApply()
 	}
 #endif
 
-	CGetSetOptions::SetCheckForMaxEntries(m_btMaximumCheck.GetCheck());
-	CGetSetOptions::SetCheckForExpiredEntries(m_btExpire.GetCheck());
-	CGetSetOptions::SetMaxEntries(m_eMaxSavedCopies.GetNumber());
-	CGetSetOptions::SetExpiredEntries(m_eExpireAfter.GetNumber());
-	
 	CString stringVal;
 
 	m_copyAppInclude.GetWindowText(stringVal);
@@ -657,30 +629,31 @@ void COptionsGeneral::OnEnChangePath()
 }
 
 
-void COptionsGeneral::OnClickedMaximumEntries()
+void COptionsGeneral::UpdateRetentionSummary()
 {
-	if (m_btMaximumCheck.GetCheck() == BST_CHECKED)
-	{
-		m_eMaxSavedCopies.EnableWindow(TRUE);
-	}
+	Retention::RuleSet rules;
+	CString summary;
+	if (RetentionManager::IgnoresLegacyZeroLimit())
+		summary = RetentionManager::Str(_T("RetentionLegacyZero"), _T("Your old setting \"keep at most 0 clips\" is no longer applied. Check the retention rules if clips should be deleted."));
+	else if (RetentionManager::GetRules(rules))
+		summary = RetentionManager::DescribeSummary(rules);
 	else
-	{
-		m_eMaxSavedCopies.EnableWindow(FALSE);
-	}
+		summary = RetentionManager::Str(_T("RetentionRulesUnreadable"), _T("Retention: the rules can't be read, nothing is deleted"));
+
+	if (CGetSetOptions::GetDisableExpireClipsConfig())
+		summary += _T(" ") + RetentionManager::Str(_T("RetentionManagedByAdmin"), _T("(managed by administrator)"));
+
+	SetDlgItemText(IDC_STATIC_RETENTION, summary);
+}
+
+void COptionsGeneral::OnClickedRetentionRules()
+{
+	CRetentionRulesDlg dlg(this);
+	dlg.DoModal();
+	UpdateRetentionSummary();
 }
 
 
-void COptionsGeneral::OnClickedExpireEntries()
-{
-	if (m_btExpire.GetCheck() == BST_CHECKED)
-	{
-		m_eExpireAfter.EnableWindow(TRUE);
-	}
-	else
-	{
-		m_eExpireAfter.EnableWindow(FALSE);
-	}
-}
 
 void COptionsGeneral::OnBnClickedButtonPreviewTheme()
 {

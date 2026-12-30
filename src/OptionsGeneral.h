@@ -36,10 +36,6 @@ public:
 	CButton	m_btHideDittoOnHotKey;
 	CNumberEdit	m_DescTextSize;
 	CEdit m_ePath;
-	CNumberEdit	m_eExpireAfter;
-	CNumberEdit	m_eMaxSavedCopies;
-	CButton	m_btMaximumCheck;
-	CButton	m_btExpire;
 	CButton m_btShowIconInSysTray;
 	CButton	m_btRunOnStartup;
 	CButton m_btSaveMultiPaste;
@@ -100,8 +96,8 @@ public:
 	//afx_msg void OnNMClickSyslinkEnvVarInfo(NMHDR *pNMHDR, LRESULT *pResult);
 	//afx_msg void OnEnChangePath();
 	afx_msg void OnEnChangePath();
-	afx_msg void OnClickedMaximumEntries();
-	afx_msg void OnClickedExpireEntries();
+	afx_msg void OnClickedRetentionRules();
+	void UpdateRetentionSummary();
 };
 
 //{{AFX_INSERT_LOCATION}}

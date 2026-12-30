@@ -4,6 +4,7 @@
 #include "stdafx.h"
 #include "cp_main.h"
 #include "CopyProperties.h"
+#include "Retention.h"
 #include ".\copyproperties.h"
 #include "Md5.h"
 #include "..\Shared\TextConvert.h"
@@ -57,7 +58,65 @@ void CCopyProperties::DoDataExchange(CDataExchange* pDX)
 }
 
 
+namespace
+{
+	const UINT WM_RETENTION_INFO_READY = WM_APP + 72;
+}
+
+CCopyProperties::~CCopyProperties()
+{
+	StopRetentionInfo();
+}
+
+// Finding the rule of a clip means evaluating the rules for all clips, so it is not done on the UI thread.
+void CCopyProperties::StartRetentionInfo()
+{
+	StopRetentionInfo();
+
+	if (!RetentionManager::GetRules(m_retentionRules))
+	{
+		SetDlgItemText(IDC_STATIC_RETENTION_INFO, RetentionManager::Str(_T("RetentionRulesUnreadable"), _T("Retention: the rules can't be read, nothing is deleted")));
+		return;
+	}
+
+	m_retentionCancel = false;
+	const HWND hWnd = m_hWnd;
+	const int clipId = (int)m_lCopyID;
+	const CString dbPath = CGetSetOptions::GetDBPath();
+	m_retentionThread = std::thread([this, hWnd, clipId, dbPath]()
+	{
+		m_retentionFound = RetentionManager::FindClipDecision(m_retentionRules, dbPath, clipId, &m_retentionCancel, m_retentionDecision);
+		if (!m_retentionCancel.load())
+			::PostMessage(hWnd, WM_RETENTION_INFO_READY, 0, 0);
+	});
+}
+
+void CCopyProperties::StopRetentionInfo()
+{
+	m_retentionCancel = true;
+	if (m_retentionThread.joinable())
+		m_retentionThread.join();
+}
+
+LRESULT CCopyProperties::OnRetentionInfoReady(WPARAM, LPARAM)
+{
+	if (m_retentionThread.joinable())
+		m_retentionThread.join();
+
+	if (m_retentionFound)
+		SetDlgItemText(IDC_STATIC_RETENTION_INFO, RetentionManager::DescribeClipDecision(m_retentionRules, m_retentionDecision));
+	return 0;
+}
+
+void CCopyProperties::OnDestroy()
+{
+	StopRetentionInfo();
+	CDialog::OnDestroy();
+}
+
 BEGIN_MESSAGE_MAP(CCopyProperties, CDialog)
+	ON_WM_DESTROY()
+	ON_MESSAGE(WM_RETENTION_INFO_READY, &CCopyProperties::OnRetentionInfoReady)
 	//{{AFX_MSG_MAP(CCopyProperties)
 	ON_BN_CLICKED(IDC_DELETE_COPY_DATA, OnDeleteCopyData)
 	ON_WM_ACTIVATE()
@@ -124,8 +183,14 @@ BOOL CCopyProperties::OnInitDialog()
 	m_Resize.AddControl(IDC_COMBO1, DR_SizeWidth);
 	m_Resize.AddControl(IDC_STATIC_MD5, DR_MoveTop | DR_MoveLeft);
 	m_Resize.AddControl(IDC_EDIT_MD5, DR_MoveTop | DR_MoveLeft);
+	m_Resize.AddControl(IDC_STATIC_RETENTION_INFO, DR_SizeWidth);
 	
 	theApp.m_Language.UpdateClipProperties(this);
+
+	if (m_lCopyID > 0 && m_clip.m_bIsGroup == FALSE)
+	{
+		StartRetentionInfo();
+	}
 
 	if (m_clip.ID() > 0)
 	{

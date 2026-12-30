@@ -1251,6 +1251,14 @@ LRESULT CQPasteWnd::OnReloadClipInUI(WPARAM wParam, LPARAM lParam)
 	int clipId = (int)wParam;
 	int updateFlags = (int)lParam;
 
+	if (updateFlags == UPDATE_CLIP_FORMATS)
+	{
+		//only the data of the clip changed, title, order and selection stay as they are
+		RemoveFromImageRtfCache(-1, clipId);
+		m_lstHeader.Invalidate(FALSE);
+		return TRUE;
+	}
+
 	if (CGetSetOptions::m_maintainSearchView &&
 		m_strSearch != _T("") &&
 		updateFlags & UPDATE_AFTER_PASTE_SELECT_CLIP)
