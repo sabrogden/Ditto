@@ -152,19 +152,20 @@ BOOL COptionsGeneral::OnInitDialog()
 	int prevPos = m_popupPositionCombo.AddString(theApp.m_Language.GetString("AtPreviousPosition", "At Previous Position"));
 	m_popupPositionCombo.SetItemData(prevPos, POS_AT_PREVIOUS);
 
-	switch (CGetSetOptions::GetQuickPastePosition())
+	//the combo box sorts its items by the translated text, so the indexes from above can be wrong by now
+	int popupPosition = CGetSetOptions::GetQuickPastePosition();
+	if (popupPosition != POS_AT_CARET && popupPosition != POS_AT_PREVIOUS)
 	{
-	case POS_AT_CARET:
-		m_popupPositionCombo.SetCurSel(caretPos);
-		break;
-	case POS_AT_CURSOR:
-		m_popupPositionCombo.SetCurSel(cursorPos);
-		break;
-	case POS_AT_PREVIOUS:
-		m_popupPositionCombo.SetCurSel(prevPos);
-		break;
-	default:
-		m_popupPositionCombo.SetCurSel(cursorPos);
+		popupPosition = POS_AT_CURSOR;
+	}
+
+	for (int i = 0; i < m_popupPositionCombo.GetCount(); i++)
+	{
+		if ((int)m_popupPositionCombo.GetItemData(i) == popupPosition)
+		{
+			m_popupPositionCombo.SetCurSel(i);
+			break;
+		}
 	}
 
 	UpdateData(FALSE);
