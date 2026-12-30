@@ -139,6 +139,8 @@ namespace Retention
 
 		bool useSize = false;
 		Int64 sizeMB = 500;
+		// what goes first when the total size is exceeded: the oldest clips or the largest ones
+		bool largestFirst = false;
 	};
 
 	struct Rule
@@ -149,7 +151,15 @@ namespace Retention
 		Conditions cond;
 		Action action = Action::KeepWithLimits;
 		bool removeExisting = false;
+		// "Keep with limits" and "Delete" only take the image out of a clip that contains something else
+		// too. Count and size limits then look at nothing but images
+		bool imagesOnly = false;
 		Limits limits;
+
+		bool RemovesOnlyImages() const
+		{
+			return imagesOnly && (action == Action::KeepWithLimits || action == Action::Delete);
+		}
 	};
 
 	struct RuleSet
@@ -188,7 +198,8 @@ namespace Retention
 		Group,
 		Shortcut,
 		Sticky,
-		NeverAutoDelete
+		NeverAutoDelete,
+		CopyBuffer
 	};
 
 	struct ClipFacts
@@ -206,9 +217,11 @@ namespace Retention
 		bool hasText = false;
 		bool hasImage = false;
 		bool hasFiles = false;
+		bool onlyImage = false;	// nothing is left of the clip without its image
 		Int64 textLength = 0;
 		Int64 lines = 0;
 		Int64 size = 0;
+		Int64 imageSize = 0;	// the part of size that is used by image formats
 		std::wstring formats;	// format names separated by \n
 
 		std::wstring app;
@@ -218,7 +231,9 @@ namespace Retention
 		std::wstring description;
 	};
 
-	// Fills kind / hasText / hasImage / hasFiles / formats from a list of clipboard format names.
+	// The formats that count as the image of a clip, and that are removed by a rule for images only.
+	bool IsImageFormat(const std::wstring& name);
+	// Fills kind / hasText / hasImage / hasFiles / onlyImage / formats from a list of clipboard format names.
 	void ClassifyFormats(const std::vector<std::wstring>& names, ClipFacts& facts);
 	void MeasureText(const wchar_t* text, size_t maxChars, ClipFacts& facts);
 	void MeasureAnsiText(const char* text, size_t maxChars, ClipFacts& facts);
@@ -249,7 +264,8 @@ namespace Retention
 		Delete,
 		Protected,
 		BlocksNewOnly,
-		Unknown
+		Unknown,
+		RemoveImages	// the clip stays without its image
 	};
 
 	enum class Reason
@@ -260,6 +276,7 @@ namespace Retention
 		CountLimit,		// value = position, limit = max count
 		AgeLimit,		// value = age in seconds, limit = max age in seconds
 		SizeLimit,		// value = running total in bytes, limit = max bytes
+		LargestFirst,	// value = total in bytes before this clip was removed, limit = max bytes
 		DeleteRule,
 		RemoveExisting,
 		BlocksNewOnly,
@@ -267,6 +284,8 @@ namespace Retention
 		ProtectedShortcut,
 		ProtectedSticky,
 		ProtectedNever,
+		ProtectedCopyBuffer,
+		NoImage,		// the rule only removes images and the clip has none
 		NotEvaluated,	// value = index of the rule that could not be evaluated
 		NoData
 	};
@@ -285,6 +304,7 @@ namespace Retention
 	{
 		int matches = 0;
 		int deletes = 0;
+		int imageRemovals = 0;
 		// clips that match the rule but were taken by an earlier rule
 		int shadowed = 0;
 		int firstShadowingRule = -1;
@@ -297,6 +317,8 @@ namespace Retention
 		int protectedCount = 0;
 		int deleteCount = 0;
 		Int64 deleteBytes = 0;
+		int imageRemovalCount = 0;	// clips that only lose their image, not part of deleteCount
+		Int64 imageRemovalBytes = 0;
 		Int64 totalBytes = 0;
 		bool cancelled = false;
 	};
@@ -340,11 +362,12 @@ namespace Retention
 		Failed		// nothing was deleted
 	};
 
-	// Deletes the clips of a plan. dataVersion must have been read with DataVersion() on the same
-	// connection before the clips of the plan were loaded. The check that nothing has changed since
-	// (a paste, a pin, a new copy that shifts a count limit, a clip still being written, ...) and the
-	// deletion happen in one transaction. On return ids holds the clips that were deleted.
-	DeleteResult DeleteClips(sqlite3* db, Int64 dataVersion, std::vector<int>& ids,
+	// Deletes the clips of a plan, and the images of the clips in imageIds. dataVersion must have been
+	// read with DataVersion() on the same connection before the clips of the plan were loaded. The check
+	// that nothing has changed since (a paste, a pin, a new copy that shifts a count limit, a clip still
+	// being written, ...) and the deletion happen in one transaction. On return ids and imageIds hold the
+	// clips that were deleted or changed.
+	DeleteResult DeleteClips(sqlite3* db, Int64 dataVersion, std::vector<int>& ids, std::vector<int>& imageIds,
 		const std::function<bool()>& rulesUnchanged, std::string& error);
 
 	// Makes waiting for locks and long running statements on this connection stop as soon as cancel is set.

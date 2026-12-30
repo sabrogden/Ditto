@@ -69,7 +69,7 @@ protected:
 	void StopPreview();
 	void RebuildPreviewRows();
 	CString PreviewCell(const Retention::Decision& decision, int column);
-	bool CountDeletions(int& count, __int64& bytes);
+	bool ComputeCurrentPlan(Retention::Plan& plan);
 	bool Save(bool alwaysRunNow);
 	void NotifyMainWindow(bool runNow);
 

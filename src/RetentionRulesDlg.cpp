@@ -148,7 +148,7 @@ void CRetentionRulesDlg::ApplyTexts()
 
 	struct { int id; LPCTSTR key; LPCTSTR text; } texts[] =
 	{
-		{ IDC_RR_INFO, _T("RetentionInfo"), _T("Rules are checked from top to bottom, the first rule that matches a clip decides what happens to it. Put specific rules above general ones. Clips in groups, clips with a hot key, sticky clips and clips marked \"Never auto delete\" are never touched.") },
+		{ IDC_RR_INFO, _T("RetentionInfo"), _T("Rules are checked from top to bottom, the first rule that matches a clip decides what happens to it. Put specific rules above general ones. Clips in groups, clips with a hot key, sticky clips, clips in a copy buffer and clips marked \"Never auto delete\" are never touched.") },
 		{ IDC_RR_ADD, _T("RetentionAdd"), _T("Add...") },
 		{ IDC_RR_EDIT, _T("RetentionEdit"), _T("Edit...") },
 		{ IDC_RR_DUPLICATE, _T("RetentionDuplicate"), _T("Duplicate") },
@@ -208,7 +208,7 @@ void CRetentionRulesDlg::FillRuleList(int select)
 	// first row: what is never touched
 	m_ruleList.InsertItem(0, _T(""));
 	m_ruleList.SetItemText(0, RuleColName, Str(_T("RetentionProtectedRow"), _T("Protected clips")));
-	m_ruleList.SetItemText(0, RuleColConditions, Str(_T("RetentionProtectedDesc"), _T("in a group, hot key, sticky, or never auto delete")));
+	m_ruleList.SetItemText(0, RuleColConditions, Str(_T("RetentionProtectedDesc"), _T("in a group, hot key, sticky, in a copy buffer, or never auto delete")));
 	m_ruleList.SetItemText(0, RuleColAction, Str(_T("RetentionActionForever"), _T("Keep forever")));
 
 	const int count = (int)m_rules.rules.size();
@@ -284,6 +284,11 @@ void CRetentionRulesDlg::UpdateRuleCounters()
 				else
 					note.Format(_T("%s %s '%s'"), RetentionManager::FormatCount(stats.shadowed),
 						Str(_T("RetentionShadowedSome"), _T("more matching clips are taken by rules above, first:")), by);
+			}
+			if (stats.imageRemovals > 0)
+			{
+				const CString images = RetentionManager::FormatCount(stats.imageRemovals) + _T(" ") + Str(_T("RetentionNoteImages"), _T("clips only lose their image"));
+				note = note.IsEmpty() ? images : images + _T("; ") + note;
 			}
 		}
 
@@ -706,7 +711,7 @@ void CRetentionRulesDlg::RebuildPreviewRows()
 		for (int i = 0; i < (int)plan.decisions.size(); i++)
 		{
 			const Decision& d = plan.decisions[i];
-			if (onlyDeletes && d.verdict != Verdict::Delete)
+			if (onlyDeletes && d.verdict != Verdict::Delete && d.verdict != Verdict::RemoveImages)
 				continue;
 			if (onlyRule && selectedRow >= 0)
 			{
@@ -754,7 +759,14 @@ void CRetentionRulesDlg::RebuildPreviewRows()
 		summary.Format(_T("%s: %s (%s)     %s: %s (%s)     %s: %s"),
 			Str(_T("RetentionSummaryTotal"), _T("Clips")), RetentionManager::FormatCount((__int64)plan.decisions.size()), RetentionManager::FormatBytes(plan.totalBytes),
 			Str(_T("RetentionSummaryDelete"), _T("Will be deleted")), RetentionManager::FormatCount(plan.deleteCount), RetentionManager::FormatBytes(plan.deleteBytes),
-			Str(_T("RetentionSummaryKeep"), _T("Will be kept")), RetentionManager::FormatCount((__int64)plan.decisions.size() - plan.deleteCount));
+			Str(_T("RetentionSummaryKeep"), _T("Will be kept")), RetentionManager::FormatCount((__int64)plan.decisions.size() - plan.deleteCount - plan.imageRemovalCount));
+		if (plan.imageRemovalCount > 0)
+		{
+			CString images;
+			images.Format(_T("     %s: %s (%s)"), Str(_T("RetentionSummaryImages"), _T("Only the image is removed")),
+				RetentionManager::FormatCount(plan.imageRemovalCount), RetentionManager::FormatBytes(plan.imageRemovalBytes));
+			summary += images;
+		}
 	}
 
 	SetDlgItemText(IDC_RR_SUMMARY, summary);
@@ -840,7 +852,7 @@ void CRetentionRulesDlg::OnPreviewDoubleClick(NMHDR* pNMHDR, LRESULT* pResult)
 //////////////////////////////////////////////////////////////////////
 // saving
 
-bool CRetentionRulesDlg::CountDeletions(int& count, __int64& bytes)
+bool CRetentionRulesDlg::ComputeCurrentPlan(Plan& plan)
 {
 	CWaitCursor wait;
 	StopPreview();
@@ -852,9 +864,23 @@ bool CRetentionRulesDlg::CountDeletions(int& count, __int64& bytes)
 	if (!result.error.empty())
 		return false;
 
-	count = result.plan.deleteCount;
-	bytes = result.plan.deleteBytes;
+	plan = std::move(result.plan);
 	return true;
+}
+
+static CString DescribeRemovals(const Plan& plan, const CString& deleteText)
+{
+	CString text;
+	if (plan.deleteCount > 0)
+		text.Format(_T("%s %s (%s).\n"), deleteText, RetentionManager::FormatCount(plan.deleteCount), RetentionManager::FormatBytes(plan.deleteBytes));
+	if (plan.imageRemovalCount > 0)
+	{
+		CString images;
+		images.Format(_T("%s %s (%s).\n"), Str(_T("RetentionConfirmImages"), _T("Clips that only lose their image:")),
+			RetentionManager::FormatCount(plan.imageRemovalCount), RetentionManager::FormatBytes(plan.imageRemovalBytes));
+		text += images;
+	}
+	return text;
 }
 
 void CRetentionRulesDlg::NotifyMainWindow(bool runNow)
@@ -869,9 +895,8 @@ bool CRetentionRulesDlg::Save(bool alwaysRunNow)
 		return false;
 
 	bool runNow = alwaysRunNow;
-	int count = 0;
-	__int64 bytes = 0;
-	if (!CountDeletions(count, bytes))
+	Plan plan;
+	if (!ComputeCurrentPlan(plan))
 	{
 		if (MessageBox(Str(_T("RetentionSaveUnchecked"), _T("The stored clips could not be checked against these rules, so it is unknown how many clips the rules will delete.\n\nSave anyway?")),
 			_T("Ditto"), MB_YESNO | MB_ICONWARNING | MB_DEFBUTTON2) != IDYES)
@@ -880,14 +905,13 @@ bool CRetentionRulesDlg::Save(bool alwaysRunNow)
 			return false;
 		}
 	}
-	else if (count > 0)
+	else if (plan.deleteCount > 0 || plan.imageRemovalCount > 0)
 	{
 		CString message;
 		if (alwaysRunNow)
 		{
-			message.Format(_T("%s %s (%s).\n\n%s"), Str(_T("RetentionConfirmNow"), _T("These rules delete now:")),
-				RetentionManager::FormatCount(count), RetentionManager::FormatBytes(bytes),
-				Str(_T("RetentionConfirmNowQuestion"), _T("Deleted clips can't be restored. Save the rules and run the cleanup?")));
+			message = DescribeRemovals(plan, Str(_T("RetentionConfirmNow"), _T("These rules delete now:"))) + _T("\n") +
+				Str(_T("RetentionConfirmNowQuestion"), _T("Deleted clips and images can't be restored. Save the rules and run the cleanup?"));
 			if (MessageBox(message, _T("Ditto"), MB_OKCANCEL | MB_ICONWARNING | MB_DEFBUTTON2) != IDOK)
 			{
 				SchedulePreview();
@@ -896,9 +920,8 @@ bool CRetentionRulesDlg::Save(bool alwaysRunNow)
 		}
 		else
 		{
-			message.Format(_T("%s %s (%s).\n\n%s"), Str(_T("RetentionConfirm"), _T("Clips that these rules will delete:")),
-				RetentionManager::FormatCount(count), RetentionManager::FormatBytes(bytes),
-				Str(_T("RetentionConfirmQuestion"), _T("Deleted clips can't be restored.\n\nYes: save and clean up now\nNo: save, the clips are deleted at the next automatic cleanup\nCancel: don't save")));
+			message = DescribeRemovals(plan, Str(_T("RetentionConfirm"), _T("Clips that these rules will delete:"))) + _T("\n") +
+				Str(_T("RetentionConfirmQuestion"), _T("Deleted clips and images can't be restored.\n\nYes: save and clean up now\nNo: save, this happens at the next automatic cleanup\nCancel: don't save"));
 			const int answer = MessageBox(message, _T("Ditto"), MB_YESNOCANCEL | MB_ICONWARNING | MB_DEFBUTTON3);
 			if (answer == IDCANCEL)
 			{
@@ -940,14 +963,13 @@ void CRetentionRulesDlg::OnRunNow()
 	}
 	else
 	{
-		int count = 0;
-		__int64 bytes = 0;
-		if (!CountDeletions(count, bytes))
+		Plan plan;
+		if (!ComputeCurrentPlan(plan))
 		{
 			SchedulePreview();
 			return;
 		}
-		if (count == 0)
+		if (plan.deleteCount == 0 && plan.imageRemovalCount == 0)
 		{
 			MessageBox(Str(_T("RetentionNothingToDelete"), _T("There is nothing to delete.")), _T("Ditto"), MB_OK | MB_ICONINFORMATION);
 			SchedulePreview();
@@ -955,9 +977,8 @@ void CRetentionRulesDlg::OnRunNow()
 		}
 
 		CString message;
-		message.Format(_T("%s %s (%s).\n\n%s"), Str(_T("RetentionConfirmNow"), _T("These rules delete now:")),
-			RetentionManager::FormatCount(count), RetentionManager::FormatBytes(bytes),
-			Str(_T("RetentionConfirmRunQuestion"), _T("Deleted clips can't be restored. Run the cleanup?")));
+		message = DescribeRemovals(plan, Str(_T("RetentionConfirmNow"), _T("These rules delete now:"))) + _T("\n") +
+			Str(_T("RetentionConfirmRunQuestion"), _T("Deleted clips and images can't be restored. Run the cleanup?"));
 		if (MessageBox(message, _T("Ditto"), MB_OKCANCEL | MB_ICONWARNING | MB_DEFBUTTON2) != IDOK)
 		{
 			SchedulePreview();

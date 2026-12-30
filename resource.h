@@ -968,6 +968,8 @@
 #define IDC_STATIC_RETENTION            2290
 #define IDC_BUTTON_RETENTION_RULES      2291
 #define IDC_STATIC_RETENTION_INFO       2292
+#define IDC_RE_MAXSIZE_ORDER            2293
+#define IDC_RE_IMAGES_ONLY              2294
 
 // Next default values for new objects
 //
@@ -976,7 +978,7 @@
 #define _APS_3D_CONTROLS                     1
 #define _APS_NEXT_RESOURCE_VALUE        396
 #define _APS_NEXT_COMMAND_VALUE         33002
-#define _APS_NEXT_CONTROL_VALUE         2293
+#define _APS_NEXT_CONTROL_VALUE         2295
 #define _APS_NEXT_SYMED_VALUE           104
 #endif
 #endif

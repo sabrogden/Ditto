@@ -171,10 +171,10 @@ namespace Retention
 			if (c.useKind || c.useHasImage || c.useHasFiles || c.useFormat || c.useTextLength ||
 				c.useLines || c.useSize || c.useText)
 				return true;
-			if (r.action == Action::KeepWithLimits && r.limits.useSize)
+			if ((r.action == Action::KeepWithLimits && r.limits.useSize) || r.RemovesOnlyImages())
 				return true;
 		}
-		return defaultRule.action == Action::KeepWithLimits && defaultRule.limits.useSize;
+		return (defaultRule.action == Action::KeepWithLimits && defaultRule.limits.useSize) || defaultRule.RemovesOnlyImages();
 	}
 
 	Int64 RuleSet::ShortestAgeSeconds() const
@@ -284,6 +284,7 @@ namespace Retention
 		const char* BasisNames[] = { "copied", "lastUsed" };
 		const char* TextModeNames[] = { "contains", "wildcard", "regex" };
 		const char* SizeUnitNames[] = { "KB", "MB" };
+		const char* SizeOrderNames[] = { "oldest", "largest" };
 
 		template <typename T, size_t N>
 		bool ReadEnum(const TiXmlElement* e, const char* attr, const char* (&names)[N], T& out)
@@ -348,6 +349,8 @@ namespace Retention
 		void WriteRule(TiXmlElement* e, const Rule& r, bool isDefault)
 		{
 			e->SetAttribute("action", ActionNames[(int)r.action]);
+			if (r.RemovesOnlyImages())
+				e->SetAttribute("imagesOnly", "1");
 			if (!isDefault)
 			{
 				e->SetAttribute("name", ToUtf8(r.name).c_str());
@@ -424,7 +427,11 @@ namespace Retention
 					x->SetAttribute("ageBasis", BasisNames[(int)r.limits.ageBasis]);
 				}
 				if (r.limits.useSize)
+				{
 					WriteInt(x, "maxSizeMB", r.limits.sizeMB);
+					if (r.limits.largestFirst)
+						x->SetAttribute("sizeOrder", SizeOrderNames[1]);
+				}
 			}
 		}
 
@@ -664,9 +671,9 @@ namespace Retention
 		};
 		const ElementShape ElementShapes[] = {
 			{ 0, "RetentionRules", " version " },
-			{ 1, "Rule", " action name enabled match removeExisting " },
-			{ 1, "Default", " action " },
-			{ 2, "Limits", " maxCount maxAge ageUnit ageBasis maxSizeMB " },
+			{ 1, "Rule", " action name enabled match removeExisting imagesOnly " },
+			{ 1, "Default", " action imagesOnly " },
+			{ 2, "Limits", " maxCount maxAge ageUnit ageBasis maxSizeMB sizeOrder " },
 			{ 2, "Kind", " values " },
 			{ 2, "ContainsImage", " value " },
 			{ 2, "ContainsFiles", " value " },
@@ -734,6 +741,10 @@ namespace Retention
 			if (!ReadEnum(e, "action", ActionNames, r.action))
 				return fail("action");
 
+			// for any other action this would promise to keep something that the rule doesn't keep
+			if (!ReadOptionalBool(e, "imagesOnly", r.imagesOnly) || r.imagesOnly != r.RemovesOnlyImages())
+				return fail("imagesOnly");
+
 			if (isDefault)
 			{
 				if (r.action != Action::KeepForever && r.action != Action::KeepWithLimits)
@@ -787,6 +798,11 @@ namespace Retention
 						if (!ReadInt(x, "maxSizeMB", l.sizeMB) || !InRange(l.sizeMB, 1, MaxLimitValue))
 							return fail("maxSizeMB");
 						l.useSize = true;
+					}
+					if (x->Attribute("sizeOrder"))
+					{
+						if (!l.useSize || !ReadEnum(x, "sizeOrder", SizeOrderNames, l.largestFirst))
+							return fail("sizeOrder");
 					}
 				}
 				else if (isDefault)
@@ -1064,9 +1080,15 @@ namespace Retention
 	//////////////////////////////////////////////////////////////////////
 	// Facts
 
+	bool IsImageFormat(const std::wstring& name)
+	{
+		const std::wstring lower = Lower(name);
+		return lower == L"cf_dib" || lower == L"cf_dibv5" || lower == L"png" || lower == L"cf_bitmap";
+	}
+
 	void ClassifyFormats(const std::vector<std::wstring>& names, ClipFacts& facts)
 	{
-		bool plain = false, rich = false, image = false, files = false;
+		bool plain = false, rich = false, image = false, files = false, notImage = false;
 		facts.formats.clear();
 
 		for (const std::wstring& original : names)
@@ -1075,13 +1097,18 @@ namespace Retention
 				facts.formats += L'\n';
 			facts.formats += original;
 
+			if (IsImageFormat(original))
+			{
+				image = true;
+				continue;
+			}
+			notImage = true;
+
 			const std::wstring name = Lower(original);
 			if (name == L"cf_unicodetext" || name == L"cf_text")
 				plain = true;
 			else if (name == L"rich text format" || name == L"html format")
 				rich = true;
-			else if (name == L"cf_dib" || name == L"cf_dibv5" || name == L"png" || name == L"cf_bitmap")
-				image = true;
 			else if (name == L"cf_hdrop")
 				files = true;
 		}
@@ -1089,6 +1116,7 @@ namespace Retention
 		facts.hasText = plain;
 		facts.hasImage = image;
 		facts.hasFiles = files;
+		facts.onlyImage = image && !notImage;
 
 		if (files)
 			facts.kind = KindFiles;
@@ -1340,6 +1368,15 @@ namespace Retention
 	//////////////////////////////////////////////////////////////////////
 	// Planning
 
+	namespace
+	{
+		// what a clip adds to the total size limit of a rule
+		Int64 LimitedSize(const Rule& rule, const ClipFacts& clip)
+		{
+			return rule.RemovesOnlyImages() ? clip.imageSize : clip.size;
+		}
+	}
+
 	Plan ComputePlan(const RuleSet& set, const std::vector<ClipFacts>& facts, Int64 now, const TextLoader& loadText,
 		bool withShadowing, const std::atomic<bool>* cancel)
 	{
@@ -1353,6 +1390,7 @@ namespace Retention
 		{
 			Int64 count = 0;
 			Int64 bytes = 0;
+			std::vector<size_t> bySize;		// clips to choose from if the largest ones go first
 		};
 		std::vector<Usage> usage(set.rules.size() + 1);
 
@@ -1377,6 +1415,7 @@ namespace Retention
 				case Protection::Group: d.reason = Reason::ProtectedGroup; break;
 				case Protection::Shortcut: d.reason = Reason::ProtectedShortcut; break;
 				case Protection::Sticky: d.reason = Reason::ProtectedSticky; break;
+				case Protection::CopyBuffer: d.reason = Reason::ProtectedCopyBuffer; break;
 				default: d.reason = Reason::ProtectedNever; break;
 				}
 				plan.protectedCount++;
@@ -1449,6 +1488,14 @@ namespace Retention
 			stats.matches++;
 
 			const Rule& rule = assigned == defaultIndex ? set.defaultRule : set.rules[assigned];
+			if (rule.RemovesOnlyImages() && !clip.hasImage)
+			{
+				// not counted for the limits either, they are about images
+				d.verdict = Verdict::Keep;
+				d.reason = Reason::NoImage;
+				continue;
+			}
+
 			switch (rule.action)
 			{
 			case Action::KeepForever:
@@ -1473,6 +1520,7 @@ namespace Retention
 				const Int64 age = now - AgeReference(l.ageBasis, clip);
 				const Int64 maxAge = l.age * UnitSeconds(l.ageUnit);
 				const Int64 maxBytes = l.sizeMB * 1024 * 1024;
+				const Int64 bytes = LimitedSize(rule, clip);
 				if (l.useAge && age > maxAge)
 				{
 					d.verdict = Verdict::Delete;
@@ -1487,27 +1535,79 @@ namespace Retention
 					d.value = u.count + 1;
 					d.limit = l.count;
 				}
-				else if (l.useSize && u.bytes + clip.size > maxBytes)
+				else if (l.useSize && !l.largestFirst && u.bytes + bytes > maxBytes)
 				{
 					d.verdict = Verdict::Delete;
 					d.reason = Reason::SizeLimit;
-					d.value = u.bytes + clip.size;
+					d.value = u.bytes + bytes;
 					d.limit = maxBytes;
 				}
 				else
 				{
 					u.count++;
-					u.bytes += clip.size;
+					u.bytes += bytes;
+					if (l.useSize && l.largestFirst)
+						u.bySize.push_back(i);
 				}
 				break;
 			}
 			}
+		}
 
-			if (d.verdict == Verdict::Delete)
+		// The largest clips can only be chosen once all clips of a rule are known
+		for (int r = 0; r <= defaultIndex; r++)
+		{
+			const Rule& rule = r == defaultIndex ? set.defaultRule : set.rules[r];
+			Usage& u = usage[r];
+			const Int64 maxBytes = rule.limits.sizeMB * 1024 * 1024;
+			if (u.bySize.empty() || u.bytes <= maxBytes)
+				continue;
+
+			// The newest clip goes last, whatever its size. Otherwise a large image could be gone from the
+			// history seconds after it was copied. Of clips with the same size the one unused for longest goes first
+			std::sort(u.bySize.begin() + 1, u.bySize.end(), [&](size_t a, size_t b)
+			{
+				const Int64 sizeA = LimitedSize(rule, facts[a]), sizeB = LimitedSize(rule, facts[b]);
+				if (sizeA != sizeB)
+					return sizeA > sizeB;
+				const Int64 usedA = AgeReference(AgeBasis::LastUsed, facts[a]), usedB = AgeReference(AgeBasis::LastUsed, facts[b]);
+				return usedA != usedB ? usedA < usedB : a > b;
+			});
+			std::rotate(u.bySize.begin(), u.bySize.begin() + 1, u.bySize.end());
+
+			for (size_t i : u.bySize)
+			{
+				if (u.bytes <= maxBytes)
+					break;
+				Decision& d = plan.decisions[i];
+				d.verdict = Verdict::Delete;
+				d.reason = Reason::LargestFirst;
+				d.value = u.bytes;
+				d.limit = maxBytes;
+				u.bytes -= LimitedSize(rule, facts[i]);
+			}
+		}
+
+		for (size_t i = 0; i < facts.size(); i++)
+		{
+			Decision& d = plan.decisions[i];
+			if (d.verdict != Verdict::Delete)
+				continue;
+
+			const Rule& rule = d.rule == defaultIndex ? set.defaultRule : set.rules[d.rule];
+			RuleStats& stats = plan.perRule[d.rule];
+			if (rule.RemovesOnlyImages() && !facts[i].onlyImage)
+			{
+				d.verdict = Verdict::RemoveImages;
+				stats.imageRemovals++;
+				plan.imageRemovalCount++;
+				plan.imageRemovalBytes += facts[i].imageSize;
+			}
+			else
 			{
 				stats.deletes++;
 				plan.deleteCount++;
-				plan.deleteBytes += clip.size;
+				plan.deleteBytes += facts[i].size;
 			}
 		}
 
@@ -1570,24 +1670,17 @@ namespace Retention
 			return false;
 
 		// Cached facts about the data of a clip, the triggers drop a row as soon as the data changes.
-		// The number in the name changes whenever cached values can't be trusted anymore, so all clips
-		// are measured again. The first version could contain texts that were cached as empty.
 		return Exec(db,
-			"DROP TRIGGER IF EXISTS ClipStats_data_insert;"
-			"DROP TRIGGER IF EXISTS ClipStats_data_update;"
-			"DROP TRIGGER IF EXISTS ClipStats_data_delete;"
-			"DROP TRIGGER IF EXISTS ClipStats_main_delete;"
-			"DROP TABLE IF EXISTS ClipStats;"
-			"CREATE TABLE IF NOT EXISTS ClipStats2("
-			"clipID INTEGER PRIMARY KEY, kind INTEGER, flags INTEGER, textLength INTEGER, lineCount INTEGER, dataSize INTEGER, formats TEXT);"
-			"CREATE TRIGGER IF NOT EXISTS ClipStats2_data_insert AFTER INSERT ON Data FOR EACH ROW "
-			"BEGIN DELETE FROM ClipStats2 WHERE clipID = new.lParentID; END;"
-			"CREATE TRIGGER IF NOT EXISTS ClipStats2_data_update AFTER UPDATE ON Data FOR EACH ROW "
-			"BEGIN DELETE FROM ClipStats2 WHERE clipID = old.lParentID OR clipID = new.lParentID; END;"
-			"CREATE TRIGGER IF NOT EXISTS ClipStats2_data_delete AFTER DELETE ON Data FOR EACH ROW "
-			"BEGIN DELETE FROM ClipStats2 WHERE clipID = old.lParentID; END;"
-			"CREATE TRIGGER IF NOT EXISTS ClipStats2_main_delete AFTER DELETE ON Main FOR EACH ROW "
-			"BEGIN DELETE FROM ClipStats2 WHERE clipID = old.lID; END;",
+			"CREATE TABLE IF NOT EXISTS ClipStats("
+			"clipID INTEGER PRIMARY KEY, kind INTEGER, flags INTEGER, textLength INTEGER, lineCount INTEGER, dataSize INTEGER, imageSize INTEGER, formats TEXT);"
+			"CREATE TRIGGER IF NOT EXISTS ClipStats_data_insert AFTER INSERT ON Data FOR EACH ROW "
+			"BEGIN DELETE FROM ClipStats WHERE clipID = new.lParentID; END;"
+			"CREATE TRIGGER IF NOT EXISTS ClipStats_data_update AFTER UPDATE ON Data FOR EACH ROW "
+			"BEGIN DELETE FROM ClipStats WHERE clipID = old.lParentID OR clipID = new.lParentID; END;"
+			"CREATE TRIGGER IF NOT EXISTS ClipStats_data_delete AFTER DELETE ON Data FOR EACH ROW "
+			"BEGIN DELETE FROM ClipStats WHERE clipID = old.lParentID; END;"
+			"CREATE TRIGGER IF NOT EXISTS ClipStats_main_delete AFTER DELETE ON Main FOR EACH ROW "
+			"BEGIN DELETE FROM ClipStats WHERE clipID = old.lID; END;",
 			error);
 	}
 
@@ -1596,7 +1689,7 @@ namespace Retention
 		std::vector<int> missing;
 		{
 			Statement st;
-			if (!st.Prepare(db, "SELECT lID FROM Main WHERE bIsGroup = 0 AND lID NOT IN (SELECT clipID FROM ClipStats2)", error))
+			if (!st.Prepare(db, "SELECT lID FROM Main WHERE bIsGroup = 0 AND lID NOT IN (SELECT clipID FROM ClipStats)", error))
 				return false;
 			int rc;
 			while ((rc = sqlite3_step(st.s)) == SQLITE_ROW)
@@ -1623,7 +1716,7 @@ namespace Retention
 				Statement formats, text, insert;
 				ok = formats.Prepare(db, "SELECT strClipBoardFormat, length(ooData), lID FROM Data WHERE lParentID = ?", error) &&
 					text.Prepare(db, "SELECT ooData FROM Data WHERE lID = ?", error) &&
-					insert.Prepare(db, "INSERT OR REPLACE INTO ClipStats2 VALUES(?,?,?,?,?,?,?)", error);
+					insert.Prepare(db, "INSERT OR REPLACE INTO ClipStats VALUES(?,?,?,?,?,?,?,?)", error);
 
 				const size_t end = (std::min)(start + batchSize, missing.size());
 				for (size_t i = start; ok && i < end; i++)
@@ -1638,7 +1731,10 @@ namespace Retention
 					while ((rc = sqlite3_step(formats.s)) == SQLITE_ROW)
 					{
 						std::wstring name = ColumnText(formats.s, 0);
-						f.size += sqlite3_column_int64(formats.s, 1);
+						const Int64 bytes = sqlite3_column_int64(formats.s, 1);
+						f.size += bytes;
+						if (IsImageFormat(name))
+							f.imageSize += bytes;
 						const std::wstring lower = Lower(name);
 						if (lower == L"cf_unicodetext")
 							unicodeRow = sqlite3_column_int64(formats.s, 2);
@@ -1693,7 +1789,7 @@ namespace Retention
 							continue;
 					}
 
-					const int flags = (f.hasText ? 1 : 0) | (f.hasImage ? 2 : 0) | (f.hasFiles ? 4 : 0);
+					const int flags = (f.hasText ? 1 : 0) | (f.hasImage ? 2 : 0) | (f.hasFiles ? 4 : 0) | (f.onlyImage ? 8 : 0);
 					const std::string joined = ToUtf8(f.formats);
 					sqlite3_reset(insert.s);
 					sqlite3_bind_int(insert.s, 1, missing[i]);
@@ -1702,7 +1798,8 @@ namespace Retention
 					sqlite3_bind_int64(insert.s, 4, f.textLength);
 					sqlite3_bind_int64(insert.s, 5, f.lines);
 					sqlite3_bind_int64(insert.s, 6, f.size);
-					sqlite3_bind_text(insert.s, 7, joined.c_str(), (int)joined.size(), SQLITE_TRANSIENT);
+					sqlite3_bind_int64(insert.s, 7, f.imageSize);
+					sqlite3_bind_text(insert.s, 8, joined.c_str(), (int)joined.size(), SQLITE_TRANSIENT);
 					if (sqlite3_step(insert.s) != SQLITE_DONE)
 					{
 						error = sqlite3_errmsg(db);
@@ -1736,11 +1833,13 @@ namespace Retention
 		const char* sql = withStats ?
 			"SELECT m.lID, m.clipOrder, m.lDate, m.lastCopyDate, m.lastPasteDate, m.lParentID, m.lShortCut, m.lDontAutoDelete, "
 			"m.stickyClipOrder, m.stickyClipGroupOrder, m.sourceApp, m.fromNetwork, substr(m.mText, 1, 300), "
-			"s.clipID, s.kind, s.flags, s.textLength, s.lineCount, s.dataSize, s.formats "
-			"FROM Main m LEFT JOIN ClipStats2 s ON s.clipID = m.lID WHERE m.bIsGroup = 0 ORDER BY m.clipOrder DESC, m.lID DESC"
+			"EXISTS(SELECT 1 FROM CopyBuffers b WHERE b.lClipID = m.lID), "
+			"s.clipID, s.kind, s.flags, s.textLength, s.lineCount, s.dataSize, s.formats, s.imageSize "
+			"FROM Main m LEFT JOIN ClipStats s ON s.clipID = m.lID WHERE m.bIsGroup = 0 ORDER BY m.clipOrder DESC, m.lID DESC"
 			:
 			"SELECT m.lID, m.clipOrder, m.lDate, m.lastCopyDate, m.lastPasteDate, m.lParentID, m.lShortCut, m.lDontAutoDelete, "
-			"m.stickyClipOrder, m.stickyClipGroupOrder, m.sourceApp, m.fromNetwork, substr(m.mText, 1, 300) "
+			"m.stickyClipOrder, m.stickyClipGroupOrder, m.sourceApp, m.fromNetwork, substr(m.mText, 1, 300), "
+			"EXISTS(SELECT 1 FROM CopyBuffers b WHERE b.lClipID = m.lID) "
 			"FROM Main m WHERE m.bIsGroup = 0 ORDER BY m.clipOrder DESC, m.lID DESC";
 
 		Statement st;
@@ -1767,24 +1866,28 @@ namespace Retention
 			else if (sqlite3_column_type(s, 8) == SQLITE_NULL || sqlite3_column_double(s, 8) != NotSticky ||
 				sqlite3_column_type(s, 9) == SQLITE_NULL || sqlite3_column_double(s, 9) != NotSticky)
 				f.protection = Protection::Sticky;
+			else if (sqlite3_column_int(s, 13) != 0)
+				f.protection = Protection::CopyBuffer;
 
 			f.app = ColumnText(s, 10);
 			f.originKnown = sqlite3_column_type(s, 11) != SQLITE_NULL;
 			f.fromNetwork = sqlite3_column_int(s, 11) != 0;
 			f.description = ColumnText(s, 12);
 
-			if (withStats && sqlite3_column_type(s, 13) != SQLITE_NULL)
+			if (withStats && sqlite3_column_type(s, 14) != SQLITE_NULL)
 			{
 				f.statsValid = true;
-				f.kind = sqlite3_column_int(s, 14);
-				const int flags = sqlite3_column_int(s, 15);
+				f.kind = sqlite3_column_int(s, 15);
+				const int flags = sqlite3_column_int(s, 16);
 				f.hasText = (flags & 1) != 0;
 				f.hasImage = (flags & 2) != 0;
 				f.hasFiles = (flags & 4) != 0;
-				f.textLength = sqlite3_column_int64(s, 16);
-				f.lines = sqlite3_column_int64(s, 17);
-				f.size = sqlite3_column_int64(s, 18);
-				f.formats = ColumnText(s, 19);
+				f.onlyImage = (flags & 8) != 0;
+				f.textLength = sqlite3_column_int64(s, 17);
+				f.lines = sqlite3_column_int64(s, 18);
+				f.size = sqlite3_column_int64(s, 19);
+				f.formats = ColumnText(s, 20);
+				f.imageSize = sqlite3_column_int64(s, 21);
 			}
 
 			out.push_back(std::move(f));
@@ -1863,6 +1966,7 @@ namespace Retention
 		if (!st.Prepare(db,
 			"SELECT 1 FROM Main WHERE lID = ? AND bIsGroup = 0 AND IFNULL(lShortCut, 0) = 0 AND IFNULL(lParentID, 0) <= 0 "
 			"AND IFNULL(lDontAutoDelete, 0) = 0 AND stickyClipOrder = -(2147483647) AND stickyClipGroupOrder = -(2147483647) "
+			"AND NOT EXISTS (SELECT 1 FROM CopyBuffers WHERE lClipID = Main.lID) "
 			// the row of a clip is inserted before its data, leave clips alone that may still be in the middle of being saved
 			"AND MAX(IFNULL(lDate, 0), IFNULL(lastCopyDate, 0)) <= CAST(strftime('%s', 'now') AS INTEGER) - 2", error))
 			return false;
@@ -1919,11 +2023,12 @@ namespace Retention
 		return true;
 	}
 
-	DeleteResult DeleteClips(sqlite3* db, Int64 dataVersion, std::vector<int>& ids,
+	DeleteResult DeleteClips(sqlite3* db, Int64 dataVersion, std::vector<int>& ids, std::vector<int>& imageIds,
 		const std::function<bool()>& rulesUnchanged, std::string& error)
 	{
-		std::vector<int> candidates;
+		std::vector<int> candidates, imageCandidates;
 		candidates.swap(ids);
+		imageCandidates.swap(imageIds);
 
 		// from here on no other connection can commit until this transaction has ended
 		if (!Exec(db, "BEGIN IMMEDIATE", error))
@@ -1944,30 +2049,39 @@ namespace Retention
 		if (now != dataVersion || ClipWritesInProgress() || (rulesUnchanged && !rulesUnchanged()))
 			return rollback(DeleteResult::Changed);
 
-		if (!KeepOnlyDeletable(db, candidates, error))
+		if (!KeepOnlyDeletable(db, candidates, error) || !KeepOnlyDeletable(db, imageCandidates, error))
 			return rollback(DeleteResult::Failed);
 
+		auto runForEach = [db, &error](const char* sql, const std::vector<int>& clips)
 		{
 			Statement st;
-			if (!st.Prepare(db, "DELETE FROM Main WHERE lID = ?", error))
-				return rollback(DeleteResult::Failed);
-			for (int id : candidates)
+			if (!st.Prepare(db, sql, error))
+				return false;
+			for (int id : clips)
 			{
 				sqlite3_reset(st.s);
 				sqlite3_bind_int(st.s, 1, id);
 				if (sqlite3_step(st.s) != SQLITE_DONE)
 				{
 					error = sqlite3_errmsg(db);
-					sqlite3_reset(st.s);
-					return rollback(DeleteResult::Failed);
+					return false;
 				}
 			}
-		}
+			return true;
+		};
+
+		// The CRC is how Ditto recognizes a copy it already has. It has to go together with the image, or
+		// copying the same thing again would bring back the clip without its image
+		if (!runForEach("DELETE FROM Main WHERE lID = ?", candidates) ||
+			!runForEach("DELETE FROM Data WHERE lParentID = ? AND strClipBoardFormat COLLATE NOCASE IN ('CF_DIB', 'CF_DIBV5', 'PNG', 'CF_BITMAP')", imageCandidates) ||
+			!runForEach("UPDATE Main SET CRC = NULL WHERE lID = ?", imageCandidates))
+			return rollback(DeleteResult::Failed);
 
 		if (!Exec(db, "COMMIT", error))
 			return rollback(DeleteResult::Failed);
 
 		ids.swap(candidates);
+		imageIds.swap(imageCandidates);
 		return DeleteResult::Done;
 	}
 

@@ -34,6 +34,14 @@ namespace
 	{
 		return CString(s.c_str(), (int)s.size());
 	}
+
+	// Copying the same thing twice in a row is recognized without looking at the database. That must not
+	// lead to a clip that is gone or has lost its image
+	void ForgetLastCopy(int id)
+	{
+		if (id == CClip::m_lastAddedID)
+			CClip::m_LastAddedCRC = 0;
+	}
 }
 
 namespace RetentionManager
@@ -80,7 +88,7 @@ namespace RetentionManager
 		// Keep the old options in sync in case an older version of Ditto is started again.
 		// An older version doesn't know about rules, so with rules it must not delete anything.
 		const Rule& d = rules.defaultRule;
-		const bool limits = !rules.HasEnabledRules() && d.action == Action::KeepWithLimits;
+		const bool limits = !rules.HasEnabledRules() && d.action == Action::KeepWithLimits && !d.RemovesOnlyImages();
 		const Retention::Int64 day = 24 * 60 * 60;
 
 		CGetSetOptions::SetCheckForMaxEntries(limits && d.limits.useCount);
@@ -159,35 +167,66 @@ namespace RetentionManager
 
 			const Plan plan = ComputePlan(rules, clips, (Retention::Int64)CTime::GetCurrentTime().GetTime(), MakeDbTextLoader(c.m_db), false);
 
+			// Images are removed right here and not by the idle cleanup that empties deleted clips later on.
+			// That can be a lot of data, so the database is only locked for a limited amount at a time
+			const Retention::Int64 maxImageBytes = 64 * 1024 * 1024;
+			Retention::Int64 imageBytes = 0;
+			bool moreImages = false;
+
 			// oldest first, and not more than the configured amount in one run
 			const long maxPerRun = CGetSetOptions::GetRetentionMaxDeletesPerRun();
-			std::vector<int> ids;
+			std::vector<int> ids, imageIds;
 			for (auto it = plan.decisions.rbegin(); it != plan.decisions.rend(); ++it)
 			{
+				if (it->verdict == Verdict::RemoveImages)
+				{
+					const ClipFacts& clip = clips[it->clip];
+					if (moreImages || (!imageIds.empty() && imageBytes + clip.imageSize > maxImageBytes))
+					{
+						moreImages = true;
+						continue;
+					}
+					Log(StrF(_T("Retention: rule '%s' removes the image of id %d (%s)"), RuleName(rules, it->rule), clip.id, DescribeReason(rules, *it)));
+					imageIds.push_back(clip.id);
+					imageBytes += clip.imageSize;
+					continue;
+				}
 				if (it->verdict != Verdict::Delete)
 					continue;
 				if (maxPerRun > 0 && (long)ids.size() >= maxPerRun)
-				{
-					Log(StrF(_T("Retention: %d clips to delete, deleting %d in this run, the rest follows in later runs"), plan.deleteCount, maxPerRun));
-					break;
-				}
+					continue;
 
 				const ClipFacts& clip = clips[it->clip];
 				Log(StrF(_T("Retention: rule '%s' selected id %d (%s)"), RuleName(rules, it->rule), clip.id, DescribeReason(rules, *it)));
 				ids.push_back(clip.id);
 			}
 
-			if (ids.empty())
+			if (ids.empty() && imageIds.empty())
 				return;
+			if ((int)ids.size() < plan.deleteCount)
+				Log(StrF(_T("Retention: %d clips to delete, deleting %d in this run, the rest follows in later runs"), plan.deleteCount, (int)ids.size()));
 
-			const DeleteResult result = DeleteClips(c.m_db, version, ids,
+			const DeleteResult result = DeleteClips(c.m_db, version, ids, imageIds,
 				[&storedRules]() { return CGetSetOptions::GetRetentionRulesXml() == storedRules; }, error);
 
 			if (result == DeleteResult::Done)
 			{
-				Log(StrF(_T("Retention: deleted %d clips"), (int)ids.size()));
+				Log(StrF(_T("Retention: deleted %d clips and the images of %d clips"), (int)ids.size(), (int)imageIds.size()));
 				for (int id : ids)
+				{
 					theApp.OnDeleteID(id);
+					ForgetLastCopy(id);
+				}
+				for (int id : imageIds)
+				{
+					theApp.RefreshClipInUI(id, UPDATE_CLIP_FORMATS);
+					ForgetLastCopy(id);
+				}
+
+				// continue soon, but let new copies be saved in between. Only after some progress, so that
+				// clips that can't be changed right now don't keep this going forever
+				if (moreImages && !imageIds.empty())
+					::PostMessage(theApp.m_MainhWnd, WM_RETENTION_CLIP_SAVED, 0, 0);
 				return;
 			}
 			if (result == DeleteResult::Failed)
@@ -229,7 +268,12 @@ namespace RetentionManager
 			CClipFormat& format = clip.m_Formats.ElementAt(i);
 			names.push_back((LPCWSTR)GetFormatName(format.m_cfType));
 			if (format.m_hgData)
-				facts.size += (Retention::Int64)GlobalSize(format.m_hgData);
+			{
+				const Retention::Int64 bytes = (Retention::Int64)GlobalSize(format.m_hgData);
+				facts.size += bytes;
+				if (IsImageFormat(names.back()))
+					facts.imageSize += bytes;
+			}
 		}
 		ClassifyFormats(names, facts);
 
@@ -518,7 +562,9 @@ namespace RetentionManager
 		case Action::KeepForever:
 			return Str(_T("RetentionActionForever"), _T("Keep forever"));
 		case Action::Delete:
-			return Str(_T("RetentionActionDelete"), _T("Delete at next cleanup"));
+			return rule.imagesOnly ?
+				Str(_T("RetentionActionDeleteImages"), _T("Remove only the image at next cleanup")) :
+				Str(_T("RetentionActionDelete"), _T("Delete at next cleanup"));
 		case Action::DontStore:
 			return rule.removeExisting ?
 				Str(_T("RetentionActionDontStoreRemove"), _T("Don't store, remove existing")) :
@@ -541,7 +587,14 @@ namespace RetentionManager
 		if (l.useAge)
 			add(Str(_T("RetentionActionKeepFor"), _T("Keep for")) + _T(" ") + FormatCount(l.age) + _T(" ") + TimeUnitName(l.ageUnit) + _T(" ") + BasisName(l.ageBasis));
 		if (l.useSize)
-			add(Str(_T("RetentionActionMaxTotal"), _T("Max total")) + _T(" ") + FormatCount(l.sizeMB) + _T(" MB"));
+		{
+			CString size = Str(_T("RetentionActionMaxTotal"), _T("Max total")) + _T(" ") + FormatCount(l.sizeMB) + _T(" MB");
+			if (l.largestFirst)
+				size += _T(" (") + Str(_T("RetentionLargestFirst"), _T("largest go first")) + _T(")");
+			add(size);
+		}
+		if (rule.imagesOnly)
+			add(Str(_T("RetentionActionImagesOnly"), _T("then remove only the image")));
 		return out;
 	}
 
@@ -584,6 +637,7 @@ namespace RetentionManager
 		case Verdict::Protected: return Str(_T("RetentionVerdictProtected"), _T("Protected"));
 		case Verdict::BlocksNewOnly: return Str(_T("RetentionVerdictBlocks"), _T("Keep"));
 		case Verdict::Unknown: return Str(_T("RetentionVerdictUnknown"), _T("Keep (unknown)"));
+		case Verdict::RemoveImages: return Str(_T("RetentionVerdictRemoveImages"), _T("Remove image"));
 		default: return Str(_T("RetentionVerdictKeep"), _T("Keep"));
 		}
 	}
@@ -621,6 +675,9 @@ namespace RetentionManager
 		case Reason::SizeLimit:
 			s.Format(_T("%s: %s > %s"), Str(_T("RetentionReasonSize"), _T("total size")), FormatBytes(d.value), FormatBytes(d.limit));
 			return s;
+		case Reason::LargestFirst:
+			s.Format(_T("%s: %s > %s"), Str(_T("RetentionReasonLargest"), _T("largest first, total size")), FormatBytes(d.value), FormatBytes(d.limit));
+			return s;
 		case Reason::DeleteRule:
 			return Str(_T("RetentionReasonDeleteRule"), _T("delete rule"));
 		case Reason::RemoveExisting:
@@ -635,6 +692,10 @@ namespace RetentionManager
 			return Str(_T("RetentionReasonSticky"), _T("sticky"));
 		case Reason::ProtectedNever:
 			return Str(_T("RetentionReasonNever"), _T("never auto delete"));
+		case Reason::ProtectedCopyBuffer:
+			return Str(_T("RetentionReasonCopyBuffer"), _T("in a copy buffer"));
+		case Reason::NoImage:
+			return Str(_T("RetentionReasonNoImage"), _T("rule only removes images, the clip has none"));
 		case Reason::NotEvaluated:
 			return Str(_T("RetentionReasonNotEvaluated"), _T("could not be checked against")) + _T(" '") + RuleName(rules, (int)d.value) + _T("'");
 		default:
@@ -685,6 +746,8 @@ namespace RetentionManager
 		CString line = prefix + _T("'") + RuleName(rules, d.rule) + _T("' - ");
 		if (d.verdict == Verdict::Delete)
 			return line + Str(_T("RetentionDeletedNextRun"), _T("will be deleted at the next cleanup")) + _T(" (") + DescribeReason(rules, d) + _T(")");
+		if (d.verdict == Verdict::RemoveImages)
+			return line + Str(_T("RetentionImageRemovedNextRun"), _T("its image will be removed at the next cleanup")) + _T(" (") + DescribeReason(rules, d) + _T(")");
 		return line + DescribeAction(rule);
 	}
 }

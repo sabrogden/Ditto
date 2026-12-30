@@ -8,6 +8,7 @@
 using namespace Retention;
 
 static int failures = 0, checks = 0;
+static std::vector<int> noImages;
 #define CHECK(x) do { checks++; if (!(x)) { failures++; printf("FAIL line %d: %s\n", __LINE__, #x); } } while (0)
 
 const Int64 NOW = 1800000000;
@@ -20,6 +21,7 @@ static ClipFacts Clip(int id, std::vector<std::wstring> formats, Int64 ageSec, I
 	f.statsValid = true;
 	ClassifyFormats(formats, f);
 	f.size = size;
+	if (f.hasImage) f.imageSize = f.onlyImage ? size : size - 100;
 	if (f.hasText) { f.textLength = textLen; f.lines = 1; }
 	return f;
 }
@@ -336,7 +338,7 @@ static void TestDb()
 	sqlite3* db;
 	sqlite3_open(":memory:", &db);
 	Sql(db, "CREATE TABLE Main(lID INTEGER PRIMARY KEY AUTOINCREMENT, lDate INTEGER, mText TEXT, lShortCut INTEGER, lDontAutoDelete INTEGER, CRC INTEGER, bIsGroup INTEGER, lParentID INTEGER, QuickPasteText TEXT, clipOrder REAL, clipGroupOrder REAL, globalShortCut INTEGER, lastPasteDate INTEGER, stickyClipOrder REAL, stickyClipGroupOrder REAL, MoveToGroupShortCut INTEGER, GlobalMoveToGroupShortCut INTEGER);");
-	Sql(db, "CREATE TABLE Data(lID INTEGER PRIMARY KEY AUTOINCREMENT, lParentID INTEGER, strClipBoardFormat TEXT, ooData BLOB);");
+	Sql(db, "CREATE TABLE CopyBuffers(lID INTEGER PRIMARY KEY AUTOINCREMENT, lClipID INTEGER, lCopyBuffer INTEGER);CREATE TABLE Data(lID INTEGER PRIMARY KEY AUTOINCREMENT, lParentID INTEGER, strClipBoardFormat TEXT, ooData BLOB);");
 	std::string err;
 	CHECK(EnsureSchema(db, err));
 	CHECK(EnsureSchema(db, err));	// idempotent
@@ -480,7 +482,7 @@ static void TestLongText()
 
 	sqlite3* db = NULL;
 	sqlite3_open(":memory:", &db);
-	sqlite3_exec(db, "CREATE TABLE Data(lID INTEGER PRIMARY KEY, lParentID INTEGER, strClipBoardFormat TEXT, ooData BLOB)", NULL, NULL, NULL);
+	sqlite3_exec(db, "CREATE TABLE CopyBuffers(lID INTEGER PRIMARY KEY AUTOINCREMENT, lClipID INTEGER, lCopyBuffer INTEGER);CREATE TABLE Data(lID INTEGER PRIMARY KEY, lParentID INTEGER, strClipBoardFormat TEXT, ooData BLOB)", NULL, NULL, NULL);
 	sqlite3_stmt* st = NULL;
 	sqlite3_prepare_v2(db, "INSERT INTO Data VALUES(1, 7, 'CF_UNICODETEXT', ?)", -1, &st, NULL);
 	sqlite3_bind_blob(st, 1, huge.c_str(), (int)((huge.size() + 1) * sizeof(wchar_t)), SQLITE_STATIC);
@@ -544,9 +546,9 @@ static void TestUnknownOrigin()
 	sqlite3* db = NULL;
 	sqlite3_open(":memory:", &db);
 	sqlite3_exec(db,
-		"CREATE TABLE Main(lID INTEGER PRIMARY KEY, lDate INTEGER, mText TEXT, lShortCut INTEGER, lDontAutoDelete INTEGER, bIsGroup INTEGER, lParentID INTEGER,"
+		"CREATE TABLE Main(lID INTEGER PRIMARY KEY, lDate INTEGER, mText TEXT, lShortCut INTEGER, lDontAutoDelete INTEGER, CRC INTEGER, bIsGroup INTEGER, lParentID INTEGER,"
 		" clipOrder REAL, lastPasteDate INTEGER, stickyClipOrder REAL, stickyClipGroupOrder REAL);"
-		"CREATE TABLE Data(lID INTEGER PRIMARY KEY, lParentID INTEGER, strClipBoardFormat TEXT, ooData BLOB);", NULL, NULL, NULL);
+		"CREATE TABLE CopyBuffers(lID INTEGER PRIMARY KEY AUTOINCREMENT, lClipID INTEGER, lCopyBuffer INTEGER);CREATE TABLE Data(lID INTEGER PRIMARY KEY, lParentID INTEGER, strClipBoardFormat TEXT, ooData BLOB);", NULL, NULL, NULL);
 	std::string err;
 	CHECK(EnsureSchema(db, err));
 	sqlite3_exec(db,
@@ -588,9 +590,9 @@ struct TempDb
 		sqlite3_busy_timeout(a, 2000);
 		sqlite3_busy_timeout(b, 2000);
 		Run(a,
-			"CREATE TABLE Main(lID INTEGER PRIMARY KEY, lDate INTEGER, mText TEXT, lShortCut INTEGER, lDontAutoDelete INTEGER, bIsGroup INTEGER, lParentID INTEGER,"
+			"CREATE TABLE Main(lID INTEGER PRIMARY KEY, lDate INTEGER, mText TEXT, lShortCut INTEGER, lDontAutoDelete INTEGER, CRC INTEGER, bIsGroup INTEGER, lParentID INTEGER,"
 			" clipOrder REAL, lastPasteDate INTEGER, stickyClipOrder REAL, stickyClipGroupOrder REAL);"
-			"CREATE TABLE Data(lID INTEGER PRIMARY KEY, lParentID INTEGER, strClipBoardFormat TEXT, ooData BLOB);");
+			"CREATE TABLE CopyBuffers(lID INTEGER PRIMARY KEY AUTOINCREMENT, lClipID INTEGER, lCopyBuffer INTEGER);CREATE TABLE Data(lID INTEGER PRIMARY KEY, lParentID INTEGER, strClipBoardFormat TEXT, ooData BLOB);");
 		std::string err;
 		EnsureSchema(a, err);
 		Run(a,
@@ -644,7 +646,7 @@ static void TestDeleteClips()
 		const int before = db.Count();
 
 		std::vector<int> ids = { 1 };
-		CHECK(DeleteClips(db.a, version, ids, nullptr, err) == DeleteResult::Changed);
+		CHECK(DeleteClips(db.a, version, ids, noImages, nullptr, err) == DeleteResult::Changed);
 		CHECK(ids.empty());
 		CHECK(db.Count() == before);
 		CHECK(sqlite3_get_autocommit(db.a) != 0);
@@ -656,7 +658,7 @@ static void TestDeleteClips()
 		Int64 version = 0;
 		CHECK(DataVersion(db.a, version, err));
 		std::vector<int> ids = { 1, 999 };
-		CHECK(DeleteClips(db.a, version, ids, [] { return true; }, err) == DeleteResult::Done);
+		CHECK(DeleteClips(db.a, version, ids, noImages, [] { return true; }, err) == DeleteResult::Done);
 		CHECK(ids == std::vector<int>{ 1 });
 		CHECK(db.Count() == 1);
 		CHECK(sqlite3_get_autocommit(db.a) != 0);
@@ -667,7 +669,7 @@ static void TestDeleteClips()
 		Int64 version = 0;
 		CHECK(DataVersion(db.a, version, err));
 		std::vector<int> ids = { 1 };
-		CHECK(DeleteClips(db.a, version, ids, [] { return false; }, err) == DeleteResult::Changed);
+		CHECK(DeleteClips(db.a, version, ids, noImages, [] { return false; }, err) == DeleteResult::Changed);
 		CHECK(db.Count() == 2);
 	}
 	{
@@ -678,7 +680,7 @@ static void TestDeleteClips()
 		Int64 version = 0;
 		CHECK(DataVersion(db.a, version, err));
 		std::vector<int> ids = { 1, 2 };
-		CHECK(DeleteClips(db.a, version, ids, nullptr, err) == DeleteResult::Failed);
+		CHECK(DeleteClips(db.a, version, ids, noImages, nullptr, err) == DeleteResult::Failed);
 		CHECK(ids.empty());
 		CHECK(db.Count() == 2);
 		CHECK(sqlite3_get_autocommit(db.a) != 0);
@@ -710,7 +712,7 @@ static void TestNoDeleteWhileClipIsWritten()
 		Int64 version = 0;
 		CHECK(DataVersion(db.a, version, err));
 		std::vector<int> ids = { 3 };
-		CHECK(DeleteClips(db.a, version, ids, nullptr, err) == DeleteResult::Changed);
+		CHECK(DeleteClips(db.a, version, ids, noImages, nullptr, err) == DeleteResult::Changed);
 		CHECK(ids.empty());
 		CHECK(db.Count() == 3);
 		CHECK(sqlite3_get_autocommit(db.a) != 0);
@@ -725,7 +727,7 @@ static void TestNoDeleteWhileClipIsWritten()
 	Int64 version = 0;
 	CHECK(DataVersion(db.a, version, err));
 	std::vector<int> ids = { 3 };
-	CHECK(DeleteClips(db.a, version, ids, nullptr, err) == DeleteResult::Done);
+	CHECK(DeleteClips(db.a, version, ids, noImages, nullptr, err) == DeleteResult::Done);
 	CHECK(db.Count() == 2);
 
 	{
@@ -768,7 +770,7 @@ static sqlite3* StatsDb()
 	sqlite3* db;
 	sqlite3_open(":memory:", &db);
 	Sql(db, "CREATE TABLE Main(lID INTEGER PRIMARY KEY AUTOINCREMENT, lDate INTEGER, mText TEXT, lShortCut INTEGER, lDontAutoDelete INTEGER, CRC INTEGER, bIsGroup INTEGER, lParentID INTEGER, QuickPasteText TEXT, clipOrder REAL, clipGroupOrder REAL, globalShortCut INTEGER, lastPasteDate INTEGER, stickyClipOrder REAL, stickyClipGroupOrder REAL, MoveToGroupShortCut INTEGER, GlobalMoveToGroupShortCut INTEGER);");
-	Sql(db, "CREATE TABLE Data(lID INTEGER PRIMARY KEY AUTOINCREMENT, lParentID INTEGER, strClipBoardFormat TEXT, ooData BLOB);");
+	Sql(db, "CREATE TABLE CopyBuffers(lID INTEGER PRIMARY KEY AUTOINCREMENT, lClipID INTEGER, lCopyBuffer INTEGER);CREATE TABLE Data(lID INTEGER PRIMARY KEY AUTOINCREMENT, lParentID INTEGER, strClipBoardFormat TEXT, ooData BLOB);");
 	std::string err;
 	CHECK(EnsureSchema(db, err));
 	return db;
@@ -862,7 +864,7 @@ static void TestInterruptedTextRead()
 
 	int wrong = -1;
 	sqlite3_stmt* s;
-	sqlite3_prepare_v2(db, "SELECT count(*) FROM ClipStats2 WHERE textLength != 500", -1, &s, 0);
+	sqlite3_prepare_v2(db, "SELECT count(*) FROM ClipStats WHERE textLength != 500", -1, &s, 0);
 	if (sqlite3_step(s) == SQLITE_ROW)
 		wrong = sqlite3_column_int(s, 0);
 	sqlite3_finalize(s);
@@ -1023,38 +1025,18 @@ static void TestXmlStructure()
 	}
 }
 
-static void TestStatsFromEarlierVersion()
+static void TestSchemaKeepsStats()
 {
-	sqlite3* db;
-	sqlite3_open(":memory:", &db);
-	Sql(db, "CREATE TABLE Main(lID INTEGER PRIMARY KEY AUTOINCREMENT, lDate INTEGER, mText TEXT, lShortCut INTEGER, lDontAutoDelete INTEGER, CRC INTEGER, bIsGroup INTEGER, lParentID INTEGER, QuickPasteText TEXT, clipOrder REAL, clipGroupOrder REAL, globalShortCut INTEGER, lastPasteDate INTEGER, stickyClipOrder REAL, stickyClipGroupOrder REAL, MoveToGroupShortCut INTEGER, GlobalMoveToGroupShortCut INTEGER);");
-	Sql(db, "CREATE TABLE Data(lID INTEGER PRIMARY KEY AUTOINCREMENT, lParentID INTEGER, strClipBoardFormat TEXT, ooData BLOB);");
+	sqlite3* db = StatsDb();
 	std::wstring text(20000, L'x');
 	AddClip(db, 1, NOW - 3 * DAY, "CF_UNICODETEXT", text.c_str(), 40002);
 
-	// what an earlier version left behind, including a text it failed to read and cached as empty
-	Sql(db,
-		"CREATE TABLE ClipStats(clipID INTEGER PRIMARY KEY, kind INTEGER, flags INTEGER, textLength INTEGER, lineCount INTEGER, dataSize INTEGER, formats TEXT);"
-		"CREATE TRIGGER ClipStats_data_insert AFTER INSERT ON Data FOR EACH ROW BEGIN DELETE FROM ClipStats WHERE clipID = new.lParentID; END;"
-		"CREATE TRIGGER ClipStats_data_update AFTER UPDATE ON Data FOR EACH ROW BEGIN DELETE FROM ClipStats WHERE clipID = old.lParentID OR clipID = new.lParentID; END;"
-		"CREATE TRIGGER ClipStats_data_delete AFTER DELETE ON Data FOR EACH ROW BEGIN DELETE FROM ClipStats WHERE clipID = old.lParentID; END;"
-		"CREATE TRIGGER ClipStats_main_delete AFTER DELETE ON Main FOR EACH ROW BEGIN DELETE FROM ClipStats WHERE clipID = old.lID; END;"
-		"INSERT INTO ClipStats VALUES(1, 1, 1, 0, 0, 40002, 'CF_UNICODETEXT');");
-
 	std::string err;
-	CHECK(EnsureSchema(db, err));
 	CHECK(RefreshStats(db, err));
+	CHECK(EnsureSchema(db, err));
 	std::vector<ClipFacts> clips;
 	CHECK(LoadClips(db, true, clips, err));
-	CHECK(clips.size() == 1);
-	CHECK(clips[0].statsValid);
-	CHECK(clips[0].textLength == 20000);
-	CHECK(ComputePlan(DeleteShortTexts(), clips, NOW, MakeDbTextLoader(db), false).deleteCount == 0);
-
-	// running the upgrade again keeps what has been measured since
-	CHECK(EnsureSchema(db, err));
-	CHECK(LoadClips(db, true, clips, err));
-	CHECK(clips.size() == 1 && clips[0].statsValid);
+	CHECK(clips.size() == 1 && clips[0].statsValid && clips[0].textLength == 20000);
 	sqlite3_close(db);
 }
 
@@ -1227,12 +1209,266 @@ static void TestStorableText()
 	CHECK(back.rules.size() == 1 && back.rules[0].name == r.name && back.rules[0].cond.text == r.cond.text);
 }
 
+static Rule ImageRule(bool imagesOnly, Int64 maxMB, bool largestFirst)
+{
+	Rule r;
+	r.cond.useHasImage = true;
+	r.imagesOnly = imagesOnly;
+	r.limits.useSize = true;
+	r.limits.sizeMB = maxMB;
+	r.limits.largestFirst = largestFirst;
+	return r;
+}
+
+static RuleSet OneRule(const Rule& r)
+{
+	RuleSet s;
+	s.rules.push_back(r);
+	s.defaultRule.action = Action::KeepForever;
+	return s;
+}
+
+static void TestLargestFirst()
+{
+	const Int64 MB = 1024 * 1024;
+	std::vector<ClipFacts> clips = {
+		Clip(1, {L"PNG"}, 10, 9 * MB),			// the newest one, and the largest
+		Clip(2, {L"PNG"}, 20, 2 * MB),
+		Clip(3, {L"PNG"}, 30, 5 * MB),
+		Clip(4, {L"CF_TEXT"}, 40, 50 * MB),		// not matched by the rule
+		Clip(5, {L"PNG"}, 50, 2 * MB),
+		Clip(6, {L"PNG"}, 60, 3 * MB),
+	};
+
+	Plan p = ComputePlan(OneRule(ImageRule(false, 13, true)), clips, NOW, nullptr, false);
+	CHECK(p.decisions[0].verdict == Verdict::Keep);
+	CHECK(p.decisions[1].verdict == Verdict::Keep);
+	CHECK(p.decisions[2].verdict == Verdict::Delete && p.decisions[2].reason == Reason::LargestFirst);
+	CHECK(p.decisions[2].value == 21 * MB && p.decisions[2].limit == 13 * MB);
+	CHECK(p.decisions[3].reason == Reason::KeepForever);
+	CHECK(p.decisions[4].verdict == Verdict::Keep);		// exactly at the limit after two clips
+	CHECK(p.decisions[5].verdict == Verdict::Delete && p.decisions[5].value == 16 * MB);
+	CHECK(p.deleteCount == 2 && p.deleteBytes == 8 * MB && p.perRule[0].deletes == 2 && p.perRule[0].matches == 5);
+
+	// nothing happens at the limit
+	CHECK(ComputePlan(OneRule(ImageRule(false, 21, true)), clips, NOW, nullptr, false).deleteCount == 0);
+
+	// same size: the one that was not used for longest goes first
+	p = ComputePlan(OneRule(ImageRule(false, 11, true)), clips, NOW, nullptr, false);
+	CHECK(p.decisions[4].verdict == Verdict::Delete && p.decisions[1].verdict == Verdict::Keep);
+	clips[4].used = NOW - 1;
+	p = ComputePlan(OneRule(ImageRule(false, 11, true)), clips, NOW, nullptr, false);
+	CHECK(p.decisions[4].verdict == Verdict::Keep && p.decisions[1].verdict == Verdict::Delete);
+
+	// the newest clip only goes if it is too large on its own
+	p = ComputePlan(OneRule(ImageRule(false, 9, true)), clips, NOW, nullptr, false);
+	CHECK(p.decisions[0].verdict == Verdict::Keep && p.deleteCount == 4);
+	p = ComputePlan(OneRule(ImageRule(false, 8, true)), clips, NOW, nullptr, false);
+	CHECK(p.decisions[0].verdict == Verdict::Delete && p.deleteCount == 5);
+
+	// clips removed by the other limits don't count for the total size
+	Rule counted = ImageRule(false, 16, true);
+	counted.limits.useCount = true; counted.limits.count = 3;
+	p = ComputePlan(OneRule(counted), clips, NOW, nullptr, false);
+	CHECK(p.decisions[4].reason == Reason::CountLimit && p.decisions[5].reason == Reason::CountLimit);
+	CHECK(p.decisions[2].verdict == Verdict::Keep && p.deleteCount == 2);
+
+	// protected clips are neither chosen nor counted
+	clips[2].protection = Protection::CopyBuffer;
+	p = ComputePlan(OneRule(ImageRule(false, 16, true)), clips, NOW, nullptr, false);
+	CHECK(p.decisions[2].verdict == Verdict::Protected && p.decisions[2].reason == Reason::ProtectedCopyBuffer);
+	CHECK(p.deleteCount == 0);
+
+	// every rule has its own limit
+	RuleSet two = OneRule(ImageRule(false, 9, true));
+	two.rules[0].cond.useSize = true; two.rules[0].cond.sizeA = 4;
+	two.rules.push_back(ImageRule(false, 5, true));
+	p = ComputePlan(two, clips, NOW, nullptr, false);
+	CHECK(p.perRule[0].deletes == 0 && p.perRule[1].deletes == 1 && p.decisions[5].verdict == Verdict::Delete);
+}
+
+static void TestImagesOnly()
+{
+	const Int64 MB = 1024 * 1024;
+	std::vector<ClipFacts> clips = {
+		Clip(1, {L"CF_UNICODETEXT", L"HTML Format", L"CF_DIB"}, 10 * DAY, 4 * MB + 100),
+		Clip(2, {L"CF_DIB", L"PNG"}, 10 * DAY, 4 * MB),
+		Clip(3, {L"CF_UNICODETEXT"}, 10 * DAY, 4 * MB),
+		Clip(4, {L"CF_HDROP", L"CF_DIBV5"}, 10 * DAY, 4 * MB + 100),
+	};
+	CHECK(!clips[0].onlyImage && clips[1].onlyImage && !clips[2].onlyImage && !clips[3].onlyImage);
+	CHECK(IsImageFormat(L"png") && IsImageFormat(L"CF_DIB") && !IsImageFormat(L"HTML Format"));
+
+	Rule del;
+	del.action = Action::Delete;
+	del.imagesOnly = true;
+	del.cond.useAge = true;
+	Plan p = ComputePlan(OneRule(del), clips, NOW, nullptr, false);
+	CHECK(p.decisions[0].verdict == Verdict::RemoveImages && p.decisions[0].reason == Reason::DeleteRule);
+	CHECK(p.decisions[1].verdict == Verdict::Delete);		// nothing would be left of it
+	CHECK(p.decisions[2].verdict == Verdict::Keep && p.decisions[2].reason == Reason::NoImage);
+	CHECK(p.decisions[3].verdict == Verdict::RemoveImages);
+	CHECK(p.deleteCount == 1 && p.deleteBytes == 4 * MB);
+	CHECK(p.imageRemovalCount == 2 && p.imageRemovalBytes == 8 * MB);
+	CHECK(p.perRule[0].matches == 4 && p.perRule[0].deletes == 1 && p.perRule[0].imageRemovals == 2);
+
+	// without the option whole clips go
+	del.imagesOnly = false;
+	p = ComputePlan(OneRule(del), clips, NOW, nullptr, false);
+	CHECK(p.deleteCount == 4 && p.imageRemovalCount == 0);
+
+	// only image bytes count for the total size, 12 MB are exactly at the limit
+	CHECK(ComputePlan(OneRule(ImageRule(true, 12, false)), clips, NOW, nullptr, false).imageRemovalCount == 0);
+	CHECK(ComputePlan(OneRule(ImageRule(false, 12, false)), clips, NOW, nullptr, false).deleteCount == 1);
+
+	// clips without an image don't use up a count limit
+	RuleSet s;
+	s.defaultRule.imagesOnly = true;
+	s.defaultRule.limits.useCount = true; s.defaultRule.limits.count = 2;
+	std::swap(clips[0], clips[2]);
+	p = ComputePlan(s, clips, NOW, nullptr, false);
+	CHECK(p.decisions[0].reason == Reason::NoImage);
+	CHECK(p.decisions[1].verdict == Verdict::Keep && p.decisions[2].verdict == Verdict::Keep);
+	CHECK(p.decisions[3].verdict == Verdict::RemoveImages);
+
+	// the formats have to be known, without them nothing is touched
+	CHECK(s.NeedsStats() && s.CanDeleteClips() && s.NeedsCleanupAfterCopy());
+	Rule byApp;
+	byApp.action = Action::Delete;
+	byApp.cond.useApp = true; byApp.cond.apps = L"*";
+	CHECK(!OneRule(byApp).NeedsStats());
+	byApp.imagesOnly = true;
+	CHECK(OneRule(byApp).NeedsStats());
+	clips[3].statsValid = false;
+	CHECK(ComputePlan(s, clips, NOW, nullptr, false).decisions[3].verdict == Verdict::Unknown);
+}
+
+static void TestImageXml()
+{
+	std::string e;
+	RuleSet x;
+	RuleSet s = OneRule(ImageRule(true, 1024, true));
+	s.defaultRule.action = Action::KeepWithLimits;
+	s.defaultRule.limits.useCount = true;
+	s.defaultRule.imagesOnly = true;
+	CHECK(ParseRules(SerializeRules(s), x, e));
+	CHECK(x.rules.size() == 1 && x.rules[0].imagesOnly && x.rules[0].limits.largestFirst && x.rules[0].limits.sizeMB == 1024);
+	CHECK(x.defaultRule.imagesOnly && !x.defaultRule.limits.largestFirst);
+	CHECK(SerializeRules(x) == SerializeRules(s));
+
+	// a leftover of another action is not written
+	s.rules[0].action = Action::KeepForever;
+	CHECK(ParseRules(SerializeRules(s), x, e) && !x.rules[0].imagesOnly);
+
+	const char* cond = "<ContainsImage value=\"1\" />";
+	auto parse = [&](const std::string& rule) { return ParseRules("<RetentionRules version=\"1\">" + rule + "<Default action=\"keepForever\" /></RetentionRules>", x, e); };
+	const std::string limits = std::string("<Rule action=\"keepWithLimits\" imagesOnly=\"1\">") + cond + "<Limits ";
+	CHECK(parse(limits + "maxSizeMB=\"5\" sizeOrder=\"largest\" /></Rule>") && x.rules[0].limits.largestFirst);
+	CHECK(parse(limits + "maxSizeMB=\"5\" sizeOrder=\"oldest\" /></Rule>") && !x.rules[0].limits.largestFirst);
+	CHECK(parse(limits + "maxSizeMB=\"5\" /></Rule>") && !x.rules[0].limits.largestFirst);
+	CHECK(!parse(limits + "maxSizeMB=\"5\" sizeOrder=\"Largest\" /></Rule>"));
+	CHECK(!parse(limits + "maxCount=\"5\" sizeOrder=\"largest\" /></Rule>"));		// without a size limit
+	CHECK(parse(std::string("<Rule action=\"delete\" imagesOnly=\"0\">") + cond + "</Rule>") && !x.rules[0].imagesOnly);
+	CHECK(!parse(std::string("<Rule action=\"delete\" imagesOnly=\"yes\">") + cond + "</Rule>"));
+	CHECK(!parse(std::string("<Rule action=\"delete\" imagesonly=\"1\">") + cond + "</Rule>"));
+	CHECK(!parse(std::string("<Rule action=\"dontStore\" removeExisting=\"1\" imagesOnly=\"1\">") + cond + "</Rule>"));
+	CHECK(!parse(std::string("<Rule action=\"keepForever\" imagesOnly=\"1\">") + cond + "</Rule>"));
+}
+
+static int Number(sqlite3* db, const char* sql)
+{
+	int n = -1;
+	sqlite3_exec(db, sql, [](void* p, int, char** v, char**) { *(int*)p = v[0] ? atoi(v[0]) : -2; return 0; }, &n, NULL);
+	return n;
+}
+
+static void TestRemoveImagesFromDb()
+{
+	TempDb db;
+	TempDb::Run(db.a,
+		"INSERT INTO Main(lID, lDate, mText, lShortCut, lDontAutoDelete, bIsGroup, lParentID, clipOrder, lastPasteDate, stickyClipOrder, stickyClipGroupOrder) VALUES"
+		"(3, 1000, 'three', 0, 0, 0, -1, 3, 1000, -2147483647, -2147483647),"
+		"(4, 1000, 'four', 0, 0, 0, -1, 4, 1000, -2147483647, -2147483647);"
+		"UPDATE Main SET CRC = 100 + lID;"
+		"INSERT INTO Data(lParentID, strClipBoardFormat, ooData) VALUES"
+		"(1, 'CF_TEXT', 'text'), (1, 'HTML Format', 'html'), (1, 'CF_DIB', zeroblob(500)), (1, 'cf_dibv5', zeroblob(300)), (1, 'PNG', zeroblob(200)), (1, 'CF_BITMAP', zeroblob(7)),"
+		"(2, 'CF_DIB', zeroblob(400)), (3, 'CF_TEXT', 'text'), (3, 'PNG', zeroblob(50)), (4, 'CF_TEXT', 'text'), (4, 'PNG', zeroblob(60));"
+		"INSERT INTO CopyBuffers(lClipID, lCopyBuffer) VALUES(4, 0), (-1, 1);");
+
+	std::string err;
+	CHECK(RefreshStats(db.a, err));
+	Int64 version = 0;
+	CHECK(DataVersion(db.a, version, err));
+	std::vector<ClipFacts> clips;
+	CHECK(LoadClips(db.a, true, clips, err));
+	CHECK(clips.size() == 4);
+	CHECK(clips[0].id == 4 && clips[0].protection == Protection::CopyBuffer);
+	CHECK(clips[3].id == 1 && clips[3].imageSize == 1007 && clips[3].size == 1015 && !clips[3].onlyImage);
+	CHECK(clips[2].id == 2 && clips[2].imageSize == 400 && clips[2].onlyImage);
+	CHECK(clips[1].protection == Protection::None);
+
+	Rule r;
+	r.action = Action::Delete;
+	r.imagesOnly = true;
+	r.cond.useHasImage = true;
+	const RuleSet rules = OneRule(r);
+	const Plan p = ComputePlan(rules, clips, NOW, nullptr, false);
+	std::vector<int> ids, imageIds;
+	for (const Decision& d : p.decisions)
+	{
+		if (d.verdict == Verdict::Delete) ids.push_back(clips[d.clip].id);
+		if (d.verdict == Verdict::RemoveImages) imageIds.push_back(clips[d.clip].id);
+	}
+	CHECK(ids == std::vector<int>{ 2 } && (imageIds == std::vector<int>{ 3, 1 }));
+
+	// a clip that got into a copy buffer or was pinned is left alone, whatever the caller asks for
+	imageIds.push_back(4);
+	CHECK(DeleteClips(db.a, version, ids, imageIds, nullptr, err) == DeleteResult::Done);
+	CHECK((imageIds == std::vector<int>{ 3, 1 }));
+	CHECK(Number(db.b, "SELECT COUNT(*) FROM Main") == 3);
+	CHECK(Number(db.b, "SELECT COUNT(*) FROM Data WHERE lParentID = 1") == 2);
+	CHECK(Number(db.b, "SELECT COUNT(*) FROM Data WHERE lParentID = 1 AND strClipBoardFormat IN ('CF_TEXT', 'HTML Format')") == 2);
+	CHECK(Number(db.b, "SELECT COUNT(*) FROM Data WHERE lParentID = 4") == 2);
+	// the next copy of the same thing must be stored as a new clip
+	CHECK(Number(db.b, "SELECT COUNT(*) FROM Main WHERE CRC IN (101, 103)") == 0);
+	CHECK(Number(db.b, "SELECT CRC FROM Main WHERE lID = 4") == 104);
+
+	// the changed clips are measured again and are not touched a second time
+	CHECK(RefreshStats(db.a, err) && LoadClips(db.a, true, clips, err));
+	CHECK(clips.size() == 3 && !clips[2].hasImage && clips[2].imageSize == 0 && clips[2].size == 8);
+	const Plan again = ComputePlan(rules, clips, NOW, nullptr, false);
+	CHECK(again.deleteCount == 0 && again.imageRemovalCount == 0);
+}
+
+static void TestRemoveImagesIsAtomic()
+{
+	TempDb db;
+	TempDb::Run(db.a,
+		"UPDATE Main SET CRC = 5;"
+		"INSERT INTO Data(lParentID, strClipBoardFormat, ooData) VALUES(1, 'CF_TEXT', 'text'), (1, 'PNG', zeroblob(50)), (2, 'CF_TEXT', 'text');"
+		"CREATE TRIGGER fail_crc BEFORE UPDATE OF CRC ON Main BEGIN SELECT RAISE(ABORT, 'no'); END;");
+	std::string err;
+	Int64 version = 0;
+	CHECK(DataVersion(db.a, version, err));
+
+	std::vector<int> ids = { 2 }, imageIds = { 1 };
+	CHECK(DeleteClips(db.a, version, ids, imageIds, nullptr, err) == DeleteResult::Failed);
+	CHECK(ids.empty() && imageIds.empty() && sqlite3_get_autocommit(db.a) != 0);
+	CHECK(Number(db.b, "SELECT COUNT(*) FROM Main") == 2 && Number(db.b, "SELECT COUNT(*) FROM Data") == 3);
+
+	TempDb::Run(db.b, "DROP TRIGGER fail_crc");
+	ids = { 2 }; imageIds = { 1 };
+	CHECK(DeleteClips(db.a, version, ids, imageIds, nullptr, err) == DeleteResult::Changed);
+	CHECK(imageIds.empty() && Number(db.b, "SELECT COUNT(*) FROM Data") == 3);
+}
+
 int main()
 {
 	TestCanDeleteClips(); TestStorableText();
+	TestLargestFirst(); TestImagesOnly(); TestImageXml(); TestRemoveImagesFromDb(); TestRemoveImagesIsAtomic();
 	TestXmlAttributeValues(); TestNoCleanupWithoutDeletingRules();
 	TestCleanupAfterCopy();
-	TestXmlStructure(); TestStatsFromEarlierVersion();
+	TestXmlStructure(); TestSchemaKeepsStats();
 	TestUnreadableText(); TestInterruptedTextRead(); TestXmlValidation();
 	TestDeleteClips(); TestNoDeleteWhileClipIsWritten(); TestCancelWhileLocked();
 	TestClassify(); TestMeasure(); TestXml(); TestXmlCharacters(); TestLegacy(); TestExample(); TestLimits(); TestMatching(); TestCapture(); TestDb();

@@ -125,6 +125,7 @@ void CRetentionRuleEditDlg::ApplyTexts()
 		{ IDC_RE_COUNT_UNIT, _T("RetentionClips"), _T("clips") },
 		{ IDC_RE_USE_MAXAGE, _T("RetentionActionKeepFor"), _T("Keep for") },
 		{ IDC_RE_USE_MAXSIZE, _T("RetentionActionMaxTotal"), _T("Max total") },
+		{ IDC_RE_IMAGES_ONLY, _T("RetentionImagesOnly"), _T("Remove only the image and keep the rest of the clip (limits then count only images)") },
 		{ IDC_RE_ACT_DELETE, _T("RetentionActionDelete"), _T("Delete at next cleanup") },
 		{ IDC_RE_ACT_DONTSTORE, _T("RetentionActionDontStoreNew"), _T("Don't store new copies") },
 		{ IDC_RE_REMOVE_EXISTING, _T("RetentionRemoveExisting"), _T("Also delete existing clips that match") },
@@ -245,6 +246,7 @@ void CRetentionRuleEditDlg::LoadRule()
 	Check(IDC_RE_ACT_DELETE, action == IDC_RE_ACT_DELETE);
 	Check(IDC_RE_ACT_DONTSTORE, action == IDC_RE_ACT_DONTSTORE);
 	Check(IDC_RE_REMOVE_EXISTING, m_rule.removeExisting);
+	Check(IDC_RE_IMAGES_ONLY, m_rule.imagesOnly);
 
 	const Limits& l = m_rule.limits;
 	Check(IDC_RE_USE_COUNT, l.useCount);
@@ -255,6 +257,11 @@ void CRetentionRuleEditDlg::LoadRule()
 	FillCombo(IDC_RE_MAXAGE_BASIS, basis, (int)l.ageBasis);
 	Check(IDC_RE_USE_MAXSIZE, l.useSize);
 	SetNumber(IDC_RE_MAXSIZE, l.sizeMB);
+
+	CStringArray sizeOrders;
+	sizeOrders.Add(Str(_T("RetentionOldestFirst"), _T("oldest go first")));
+	sizeOrders.Add(Str(_T("RetentionLargestFirst"), _T("largest go first")));
+	FillCombo(IDC_RE_MAXSIZE_ORDER, sizeOrders, l.largestFirst ? 1 : 0);
 }
 
 void CRetentionRuleEditDlg::UpdateEnabledState()
@@ -331,6 +338,8 @@ void CRetentionRuleEditDlg::UpdateEnabledState()
 	enable(IDC_RE_MAXAGE_BASIS, maxAge);
 	enable(IDC_RE_USE_MAXSIZE, limits);
 	enable(IDC_RE_MAXSIZE, limits && Checked(IDC_RE_USE_MAXSIZE));
+	enable(IDC_RE_MAXSIZE_ORDER, limits && Checked(IDC_RE_USE_MAXSIZE));
+	enable(IDC_RE_IMAGES_ONLY, limits || Checked(IDC_RE_ACT_DELETE));
 }
 
 BOOL CRetentionRuleEditDlg::OnInitDialog()
@@ -361,6 +370,7 @@ bool CRetentionRuleEditDlg::ReadRule(Rule& rule)
 	rule.cond = Conditions();
 	rule.limits = Limits();
 	rule.removeExisting = false;
+	rule.imagesOnly = false;
 
 	Conditions& c = rule.cond;
 	if (!m_isDefault)
@@ -491,6 +501,7 @@ bool CRetentionRuleEditDlg::ReadRule(Rule& rule)
 	else if (Checked(IDC_RE_ACT_DELETE))
 	{
 		rule.action = Action::Delete;
+		rule.imagesOnly = Checked(IDC_RE_IMAGES_ONLY);
 	}
 	else if (Checked(IDC_RE_ACT_DONTSTORE))
 	{
@@ -502,6 +513,7 @@ bool CRetentionRuleEditDlg::ReadRule(Rule& rule)
 	else
 	{
 		rule.action = Action::KeepWithLimits;
+		rule.imagesOnly = Checked(IDC_RE_IMAGES_ONLY);
 		Limits& l = rule.limits;
 		l.useCount = Checked(IDC_RE_USE_COUNT);
 		l.useAge = Checked(IDC_RE_USE_MAXAGE);
@@ -518,8 +530,12 @@ bool CRetentionRuleEditDlg::ReadRule(Rule& rule)
 			if (!ReadNumber(IDC_RE_MAXAGE, 1, MaxAgeValue, Str(_T("RetentionActionKeepFor"), _T("Keep for")), l.age))
 				return false;
 		}
-		if (l.useSize && !ReadNumber(IDC_RE_MAXSIZE, 1, MaxLimitValue, Str(_T("RetentionActionMaxTotal"), _T("Max total")), l.sizeMB))
-			return false;
+		if (l.useSize)
+		{
+			l.largestFirst = ComboValue(IDC_RE_MAXSIZE_ORDER) == 1;
+			if (!ReadNumber(IDC_RE_MAXSIZE, 1, MaxLimitValue, Str(_T("RetentionActionMaxTotal"), _T("Max total")), l.sizeMB))
+				return false;
+		}
 	}
 
 	return true;
