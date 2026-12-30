@@ -293,6 +293,7 @@ public:
 	bool DoPasteSentenceCase();
 	bool DoInvertCase();
 	bool DoPasteRemoveLineFeeds();
+	bool DoPasteWindowsLineEndings();
 	bool DoPastePlusAddLineFeed();
 	bool DoPasteAddTwoLineFeeds();
 	bool DoPasteTypoglycemia();
@@ -529,6 +530,8 @@ public:
 	afx_msg void OnUpdateSpecialpasteSentence(CCmdUI *pCmdUI);
 	afx_msg void OnSpecialpasteRemovelinefeeds();
 	afx_msg void OnUpdateSpecialpasteRemovelinefeeds(CCmdUI *pCmdUI);
+	afx_msg void OnSpecialpasteWindowslineendings();
+	afx_msg void OnUpdateSpecialpasteWindowslineendings(CCmdUI *pCmdUI);
 	afx_msg void OnSpecialpastePaste();
 	afx_msg void OnUpdateSpecialpastePaste(CCmdUI *pCmdUI);
 	afx_msg void OnSpecialpastePaste32919();

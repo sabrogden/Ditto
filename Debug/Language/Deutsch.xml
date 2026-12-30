@@ -99,6 +99,7 @@
 		<Item English_Text = "Capitalize Case" ID = "32914">Erster Buchstabe Groß</Item>
 		<Item English_Text = "Sentence case" ID = "32915">Erstes wort groß</Item>
 		<Item English_Text = "Remove Line Feeds" ID = "32916">Zeilenumbrüche entfernen</Item>
+		<Item English_Text = "Windows Line Endings (CRLF)" ID = "33004">Windows-Zeilenumbrüche (CRLF)</Item>
 		<Item English_Text = "Paste + One Line Feed" ID = "32918">Einfügen + Zeilenumbruch</Item>
 		<Item English_Text = "Paste + Two Line Feeds" ID = "32919">Einfügen + zwei Zeilenumbrüche</Item>
 		<Item English_Text = "Paste + Current Time" ID = "32927">Einfügen + aktueller Zeitstempel</Item>
@@ -712,6 +713,7 @@
 		<Item English_Text = "Paste CamelCase" ID = "122">Als CamelCase einfügen</Item>
 		<Item English_Text = "Paste Multiple Images Horizontally" ID = "123">Mehrere Bilder horizontal einfügen</Item>
 		<Item English_Text = "Paste Multiple Images Vertically" ID = "124">Mehrere Bilder vertikal einfügen</Item>
+		<Item English_Text = "Paste Windows Line Endings (CRLF)" ID = "141">Einfügen (Windows-Zeilenumbrüche, CRLF)</Item>
 
 	</Ditto_Options_Quick_Paste_Keyboard>
 

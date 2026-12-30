@@ -33,6 +33,7 @@ public:
 	bool m_pasteAsciiOnly;
 	bool m_pasteGuid;
 	bool m_pasteAsImage;
+	bool m_pasteWindowsLineEndings;
 
 	bool LimitFormatsToText() 
 	{ 
@@ -51,6 +52,7 @@ public:
 			m_pasteSlugify || 
 			m_invertCase ||
 			m_pasteCamelCase ||
+			m_pasteWindowsLineEndings ||
 			m_pasteAsciiOnly;
 	}
 

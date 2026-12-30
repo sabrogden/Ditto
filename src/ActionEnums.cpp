@@ -440,6 +440,9 @@ CString ActionEnums::EnumDescription(ActionEnumValues value)
 	case SHOW_STARRED_CLIPS:
 		val = "Show Starred Clips";
 		break;
+	case PASTE_WINDOWS_LINE_ENDINGS:
+		val = "Paste Windows Line Endings (CRLF)";
+		break;
 	}
 
 	CString translatedValue = theApp.m_Language.GetQuickPasteKeyboardString(value, val);
