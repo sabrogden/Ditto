@@ -36,6 +36,7 @@ protected:
 	void Capitalize(CClip &clip);
 	void SentenceCase(CClip &clip);
 	void RemoveLineFeeds(CClip &clip);
+	void WindowsLineEndings(CClip &clip);
 	void AddLineFeeds(CClip &clip, int count);
 	void Typoglycemia(CClip &clip);
 	HGLOBAL ConvertToFileDrop();

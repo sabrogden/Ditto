@@ -187,6 +187,10 @@ BOOL COleClipSource::DoImmediateRender()
 	{
 		RemoveLineFeeds(clip);
 	}
+	else if (m_pasteOptions.m_pasteWindowsLineEndings)
+	{
+		WindowsLineEndings(clip);
+	}
 	else if(m_pasteOptions.m_pasteAddOneLineFeed)
 	{
 		AddLineFeeds(clip, 1);
@@ -820,6 +824,42 @@ void COleClipSource::RemoveLineFeeds(CClip &clip)
 		HGLOBAL hGlobal = NewGlobalP(string.GetBuffer(), ((string.GetLength() + 1)));
 
 		pRTFFormat->Data(hGlobal);
+	}
+}
+
+void COleClipSource::WindowsLineEndings(CClip &clip)
+{
+	IClipFormat *pUnicodeText = clip.m_Formats.FindFormatEx(CF_UNICODETEXT);
+	if (pUnicodeText != NULL)
+	{
+		CStringW string(pUnicodeText->GetAsCString());
+
+		pUnicodeText->Free();
+
+		//first bring every line ending to \n so an existing \r\n is not converted twice
+		string.Replace(L"\r\n", L"\n");
+		string.Replace(L"\r", L"\n");
+		string.Replace(L"\n", L"\r\n");
+
+		HGLOBAL hGlobal = NewGlobalP(string.GetBuffer(), ((string.GetLength() + 1) * sizeof(wchar_t)));
+
+		pUnicodeText->Data(hGlobal);
+	}
+
+	IClipFormat *pAsciiText = clip.m_Formats.FindFormatEx(CF_TEXT);
+	if (pAsciiText != NULL)
+	{
+		CStringA string(pAsciiText->GetAsCStringA());
+
+		pAsciiText->Free();
+
+		string.Replace("\r\n", "\n");
+		string.Replace("\r", "\n");
+		string.Replace("\n", "\r\n");
+
+		HGLOBAL hGlobal = NewGlobalP(string.GetBuffer(), ((string.GetLength() + 1)));
+
+		pAsciiText->Data(hGlobal);
 	}
 }
 

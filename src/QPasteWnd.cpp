@@ -280,6 +280,8 @@ BEGIN_MESSAGE_MAP(CQPasteWnd, CWndEx)
 	ON_UPDATE_COMMAND_UI(ID_SPECIALPASTE_SENTENCE, &CQPasteWnd::OnUpdateSpecialpasteSentence)
 	ON_COMMAND(ID_SPECIALPASTE_REMOVELINEFEEDS, &CQPasteWnd::OnSpecialpasteRemovelinefeeds)
 	ON_UPDATE_COMMAND_UI(ID_SPECIALPASTE_REMOVELINEFEEDS, &CQPasteWnd::OnUpdateSpecialpasteRemovelinefeeds)
+	ON_COMMAND(ID_SPECIALPASTE_WINDOWSLINEENDINGS, &CQPasteWnd::OnSpecialpasteWindowslineendings)
+	ON_UPDATE_COMMAND_UI(ID_SPECIALPASTE_WINDOWSLINEENDINGS, &CQPasteWnd::OnUpdateSpecialpasteWindowslineendings)
 	ON_COMMAND(ID_SPECIALPASTE_PASTE, &CQPasteWnd::OnSpecialpastePaste)
 	ON_UPDATE_COMMAND_UI(ID_SPECIALPASTE_PASTE, &CQPasteWnd::OnUpdateSpecialpastePaste)
 	ON_COMMAND(ID_SPECIALPASTE_PASTE32919, &CQPasteWnd::OnSpecialpastePaste32919)
@@ -3306,6 +3308,9 @@ bool CQPasteWnd::DoAction(CAccel a)
 	case ActionEnums::PASTE_REMOVE_LINE_FEEDS:
 		ret = DoPasteRemoveLineFeeds();
 		break;
+	case ActionEnums::PASTE_WINDOWS_LINE_ENDINGS:
+		ret = DoPasteWindowsLineEndings();
+		break;
 	case ActionEnums::PASTE_ADD_ONE_LINE_FEED:
 		ret = DoPastePlusAddLineFeed();
 		break;
@@ -5045,6 +5050,19 @@ bool CQPasteWnd::DoPasteRemoveLineFeeds()
 	{
 		CSpecialPasteOptions pasteOptions;
 		pasteOptions.m_pasteRemoveLineFeeds = true;
+		OpenSelection(pasteOptions);
+		return true;
+	}
+
+	return false;
+}
+
+bool CQPasteWnd::DoPasteWindowsLineEndings()
+{
+	if (::GetFocus() == m_lstHeader.GetSafeHwnd())
+	{
+		CSpecialPasteOptions pasteOptions;
+		pasteOptions.m_pasteWindowsLineEndings = true;
 		OpenSelection(pasteOptions);
 		return true;
 	}
@@ -7296,6 +7314,23 @@ void CQPasteWnd::OnUpdateSpecialpasteRemovelinefeeds(CCmdUI* pCmdUI)
 	}
 
 	UpdateMenuShortCut(pCmdUI, ActionEnums::PASTE_REMOVE_LINE_FEEDS);
+}
+
+
+void CQPasteWnd::OnSpecialpasteWindowslineendings()
+{
+	DoAction(ActionEnums::PASTE_WINDOWS_LINE_ENDINGS);
+}
+
+
+void CQPasteWnd::OnUpdateSpecialpasteWindowslineendings(CCmdUI* pCmdUI)
+{
+	if (!pCmdUI->m_pMenu)
+	{
+		return;
+	}
+
+	UpdateMenuShortCut(pCmdUI, ActionEnums::PASTE_WINDOWS_LINE_ENDINGS);
 }
 
 

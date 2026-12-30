@@ -495,6 +495,7 @@ BEGIN
             MENUITEM "Ascii Text Only",             ID_SPECIALPASTE_ASCIITEXTONLY
             MENUITEM SEPARATOR
             MENUITEM "Remove Line Feeds",           ID_SPECIALPASTE_REMOVELINEFEEDS
+            MENUITEM "Windows Line Endings (CRLF)", ID_SPECIALPASTE_WINDOWSLINEENDINGS
             MENUITEM "Paste + One Line Feed",       ID_SPECIALPASTE_PASTE
             MENUITEM "Paste + Two Line Feeds",      ID_SPECIALPASTE_PASTE32919
             MENUITEM "Paste + Current Time",        ID_SPECIALPASTE_PASTE32927
