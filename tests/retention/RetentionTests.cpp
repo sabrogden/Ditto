@@ -498,10 +498,12 @@ static void TestLongText()
 static void TestCaptureUndecidable()
 {
 	ClipFacts clip = Clip(1, { L"CF_UNICODETEXT" }, 0);
-	const std::wstring text = std::wstring(20000, L'a') + L"SECRET";
+	// the ways to split up the text grow exponentially, that is too expensive for any std::regex. Merely
+	// long texts are not, some versions of the library give up on them and others don't
+	const std::wstring text(200, L'a');
 
 	RuleSet block;
-	block.rules.push_back(TextRule(TextMode::Regex, L"(a|b)*SECRET", Action::DontStore));
+	block.rules.push_back(TextRule(TextMode::Regex, L"(a|aa)+SECRET", Action::DontStore));
 	CHECK(MatchRule(block.rules[0], clip, 0, Text(text), true) == Match::Error);
 	CHECK(FirstCaptureMatch(block, clip, Text(text)) == 0);
 
